@@ -264,6 +264,12 @@ class Handler(BaseHTTPRequestHandler):
         except ServiceError as e: self.send({'error':str(e)},502)
 
 if __name__ == '__main__':
-    port = int(os.environ.get('PORT','8000'))
-    print(f'WeatherGPT: http://127.0.0.1:{port}', flush=True)
-    ThreadingHTTPServer((os.environ.get('HOST','127.0.0.1'),port),Handler).serve_forever()
+    port = int(os.environ.get('PORT', '8000'))
+    host = os.environ.get('HOST', '0.0.0.0')
+
+    print(f'WeatherGPT running on {host}:{port}', flush=True)
+
+    ThreadingHTTPServer(
+        (host, port),
+        Handler
+    ).serve_forever()
