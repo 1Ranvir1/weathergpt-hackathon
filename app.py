@@ -18,6 +18,18 @@ from urllib.request import Request, urlopen
 from urllib.error import URLError, HTTPError
 
 ROOT = Path(__file__).parent
+STATIC_FILES = {'/':'index.html','/style.css':'style.css','/app.js':'app.js','/maps.js':'maps.js','/maps.css':'maps.css','/features.js':'features.js','/features.css':'features.css'}
+
+def frontend_ready():
+    """A healthy deployment must include the complete, readable website."""
+    try:
+        for name in STATIC_FILES.values():
+            with (ROOT / 'static' / name).open('rb') as asset:
+                if not asset.read(1):
+                    return False
+        return True
+    except OSError:
+        return False
 
 def load_local_config():
     """Read local server secrets; only recognized settings are accepted."""
@@ -217,7 +229,12 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('X-Content-Type-Options','nosniff')
         self.send_header('Content-Security-Policy',"default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; frame-src https://embed.windy.com; frame-ancestors 'none'")
         self.end_headers()
-        self.wfile.write(raw)
+        if self.command != 'HEAD':
+            self.wfile.write(raw)
+
+    def do_HEAD(self):
+        # Render and uptime checks can probe the page without downloading it.
+        self.do_GET()
 
     def do_GET(self):
         path = urlparse(self.path)
@@ -226,7 +243,10 @@ class Handler(BaseHTTPRequestHandler):
         q = {k:v[0] for k,v in parse_qs(path.query).items()}
         try:
             if path.path == '/api/health':
-                return self.send({'ok':True,'ai_enabled':bool(os.environ.get('OPENAI_API_KEY'))})
+                ready = frontend_ready()
+                return self.send({'ok':ready,'frontend_ready':ready,
+                    'revision':os.environ.get('RENDER_GIT_COMMIT','local'),
+                    'ai_enabled':bool(os.environ.get('OPENAI_API_KEY'))},200 if ready else 503)
             if path.path == '/api/locations':
                 name = q.get('q','').strip()
                 if not 2 <= len(name) <= 100: raise ValueError('Enter a city name (2–100 characters).')
@@ -240,12 +260,14 @@ class Handler(BaseHTTPRequestHandler):
             if path.path == '/api/climate': return self.send(climate(q))
             if path.path == '/api/languages': return self.send({'languages':LANGUAGES})
             if path.path == '/api/history': return self.send(history(q,q.get('start'),q.get('end')))
-            files = {'/':'index.html','/style.css':'style.css','/app.js':'app.js','/maps.js':'maps.js','/maps.css':'maps.css','/features.js':'features.js','/features.css':'features.css'}
-            if path.path not in files: return self.send({'error':'Not found'},404)
-            file = ROOT/'static'/files[path.path]
+            if path.path not in STATIC_FILES: return self.send({'error':'Not found'},404)
+            if path.path == '/' and not frontend_ready():
+                return self.send({'error':'Website files are unavailable. Please retry shortly.'},503)
+            file = ROOT/'static'/STATIC_FILES[path.path]
             return self.send(file.read_bytes(),mime=(mimetypes.guess_type(str(file))[0] or 'text/plain')+'; charset=utf-8')
         except ValueError as e: self.send({'error':str(e)},400)
         except ServiceError as e: self.send({'error':str(e)},502)
+        except OSError: self.send({'error':'Website temporarily unavailable. Please retry shortly.'},503)
 
     def do_POST(self):
         if self.path != '/api/chat': return self.send({'error':'Not found'},404)
@@ -264,12 +286,7 @@ class Handler(BaseHTTPRequestHandler):
         except ServiceError as e: self.send({'error':str(e)},502)
 
 if __name__ == '__main__':
-    port = int(os.environ.get('PORT', '8000'))
-    host = os.environ.get('HOST', '0.0.0.0')
-
+    port = int(os.environ.get('PORT','8000'))
+    host = os.environ.get('HOST','127.0.0.1')
     print(f'WeatherGPT running on {host}:{port}', flush=True)
-
-    ThreadingHTTPServer(
-        (host, port),
-        Handler
-    ).serve_forever()
+    ThreadingHTTPServer((host,port),Handler).serve_forever()

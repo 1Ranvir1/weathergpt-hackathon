@@ -6,7 +6,7 @@ services:
     region: singapore
     buildCommand: pip install -r requirements.txt && python -m unittest discover -s tests -v
     startCommand: python app.py
-    healthCheckPath: /api/health
+    healthCheckPath: /
     autoDeployTrigger: commit
     envVars:
       - key: PYTHON_VERSION

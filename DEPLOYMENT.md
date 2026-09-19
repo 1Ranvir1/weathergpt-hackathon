@@ -22,6 +22,25 @@ the HTML, CSS, and JavaScript assets are present and served before deployment.
 Push changes to `main` to deploy automatically once the Blueprint is synced.
 You can also use Render's **Manual Deploy > Deploy latest commit**.
 
+Use **Deploy latest commit** to update or repair the site. **Rollback** restores
+an older release; releases before `0bfb7d2` do not contain the frontend and must
+not be used. Render also disables automatic deployments after a rollback.
+
+Render probes `/` for readiness so a backend without its homepage cannot pass
+the service health check. Both `/` and `/api/health` verify all seven frontend
+assets. `/api/health` also identifies the deployed Git commit. Missing assets
+return HTTP 503 instead of an unhandled exception and a proxy 502.
+
+## Incident: 19 September 2026
+
+The complete `0bfb7d2` release was live at 09:33 IST. Render recorded a manual
+rollback at 09:39 to `6d210ba`, which went live at 09:41. That older release had
+only a placeholder in `static`; its logs reported missing `static/index.html`.
+Its old health endpoint nevertheless returned 200. Recovery deploys the latest
+complete source, restores auto-deploy, and adds full frontend readiness checks
+and regression tests for missing or empty assets. This outage was not caused
+by the laptop being off or by free-tier idle sleep.
+
 ## Free hosting limits
 
 - After 15 minutes without traffic, the service sleeps. The next visitor may
