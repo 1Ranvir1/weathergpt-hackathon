@@ -31,7 +31,9 @@ def localized_summary(question, data, language, name):
     val=lambda v: '—' if v is None else str(v)
     for d in days:
         lines.append(f'{d["time"]}\n{words[3]}: {val(d.get("temperature_2m_min"))}–{val(d.get("temperature_2m_max"))} °C\n{words[4]}: {val(d.get("precipitation_probability_max"))}%\n{words[5]}: {val(d.get("precipitation_sum"))} mm')
-    lines.append(f'{words[6]}: Open-Meteo · {data.get("model_name","forecast model")}')
+    lines.append(f'{words[6]}: {data.get("source", "Open-Meteo · " + data.get("model_name", "forecast model"))}')
+    if data.get('source_note'):
+        lines.append(data['source_note'])
     return '\n\n'.join(lines)
 
 def compare_models(loc):

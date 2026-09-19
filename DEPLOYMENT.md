@@ -52,6 +52,16 @@ by the laptop being off or by free-tier idle sleep.
 - The current backend has shared demo request limits: 60 ordinary API requests
   per minute and 20 climate/model-comparison requests per hour across visitors.
 
+## Forecast provider recovery
+
+Shared hosting can encounter Open-Meteo HTTP 429 responses even when the local
+app works. Automatic best match now falls back server-side to MET Norway, with
+provider attribution, caching and an Open-Meteo retry cooldown. No API key is
+needed for the backup. The fallback applies to current/seven-day forecasts and
+their chat summaries; explicit GFS/ICON, historical and climate requests still
+require their original providers. `forecast_fallback.py` must be deployed with
+the backend (and is included in the Docker copy list).
+
 ## AI chat
 
 Weather and data-based chat work without an OpenAI key. For optional AI chat,

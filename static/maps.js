@@ -41,6 +41,9 @@
     $('map-condition').textContent=c?(conditions[c.weather_code]||'Condition unavailable'):'Local summary unavailable or loading';
     $('map-humidity').textContent=fmt(c?.relative_humidity_2m,'%');
     $('map-wind').textContent=fmt(c?.wind_speed_10m,' km/h');
+    const provider = forecast?.provider || 'Selected forecast provider';
+    document.querySelector('.map-location-card small').textContent = 'Model estimates · ' + provider;
+    document.querySelector('.map-provider p').textContent = `Map: Windy forecast models. Local summary: ${provider}. Model values and update times may differ.`;
   }
   function updatePreview(){
     $('map-preview').src=mapURL(true);

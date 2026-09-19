@@ -103,6 +103,22 @@ python -m unittest discover -s tests -v
 
 ## Sources
 
+### Forecast availability
+
+Automatic best match uses Open-Meteo first. If it is unreachable or rate-limited,
+the server uses the independent MET Norway Locationforecast API, cached for 30
+minutes. HTTP 429 responses trigger a provider cooldown that respects Retry-After.
+Explicit GFS/ICON selections are never silently replaced with another model.
+
+Backup forecasts are clearly attributed to MET Norway (CC BY 4.0). Their dates
+and times are UTC; daily temperature ranges come from available forecast samples,
+and today's range may cover only the remaining day. Missing feels-like, rain
+probability, gusts and incomplete daily rain totals stay unavailable rather than
+being filled with zero. Chat and CSV use the same server-normalized forecast.
+
+- Independent forecast: https://api.met.no/weatherapi/locationforecast/2.0/documentation
+- MET Norway attribution and license: https://api.met.no/doc/License
+
 - Forecast/model data: https://open-meteo.com/en/docs and https://open-meteo.com/en/docs/gfs-api
 - Historical ERA5: https://open-meteo.com/en/docs/historical-weather-api
 - NDMA official service: https://sachet.ndma.gov.in/

@@ -7,6 +7,7 @@ import time
 import threading
 import sys
 import public_guard
+import forecast_fallback
 if __name__ == '__main__':
     sys.modules['app'] = sys.modules[__name__]
 from intelligence import MODELS, LANGUAGES, localized_summary, compare_models, official_alerts, climate
@@ -16,6 +17,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlparse
 from urllib.request import Request, urlopen
 from urllib.error import URLError, HTTPError
+from email.utils import parsedate_to_datetime
 
 ROOT = Path(__file__).parent
 STATIC_FILES = {'/':'index.html','/style.css':'style.css','/app.js':'app.js','/maps.js':'maps.js','/maps.css':'maps.css','/features.js':'features.js','/features.css':'features.css'}
@@ -42,6 +44,7 @@ def load_local_config():
 
 load_local_config()
 CACHE = {}
+PROVIDER_COOLDOWNS = {}
 LOCK = threading.Lock()
 DAILY = 'weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_gusts_10m_max,uv_index_max'
 CURRENT = 'temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m'
@@ -53,7 +56,11 @@ class ServiceError(Exception):
 def fetch(url, params=None, body=None, token=None):
     if params:
         url += '?' + urlencode(params)
-    headers = {'User-Agent':'WeatherGPT-Hackathon/1.0', 'Accept':'application/json'}
+    host = urlparse(url).netloc
+    with LOCK:
+        if body is None and PROVIDER_COOLDOWNS.get(host, 0) > time.monotonic():
+            raise ServiceError('Data provider is rate-limited. Please retry later.')
+    headers = {'User-Agent':'WeatherGPT/1.0 (+https://github.com/1Ranvir1/weathergpt-hackathon)', 'Accept':'application/json'}
     if token:
         headers['Authorization'] = 'Bearer ' + token
     payload = None
@@ -68,7 +75,20 @@ def fetch(url, params=None, body=None, token=None):
                 raise ServiceError('The data provider returned an invalid response.')
             return data
         except HTTPError as exc:
-            if attempt == 0 and exc.code in (429, 502, 503, 504) and body is None:
+            if exc.code == 429 and body is None:
+                retry = exc.headers.get('Retry-After', '') if exc.headers else ''
+                try:
+                    delay = float(retry)
+                except ValueError:
+                    try:
+                        delay = (parsedate_to_datetime(retry) - datetime.now(timezone.utc)).total_seconds()
+                    except (ValueError, TypeError, OverflowError):
+                        delay = 120
+                if not math.isfinite(delay):
+                    delay = 120
+                with LOCK:
+                    PROVIDER_COOLDOWNS[host] = time.monotonic() + max(120, delay)
+            if attempt == 0 and exc.code in (502, 503, 504) and body is None:
                 time.sleep(0.5)
                 continue
             raise ServiceError('Data provider unavailable (HTTP %s). Please retry shortly.' % exc.code) from None
@@ -123,8 +143,20 @@ def risks(days):
 def weather(loc):
     model = loc.get('model', 'best_match')
     if model not in MODELS: raise ValueError('Unsupported forecast model.')
-    raw = cached('forecast', {**coordinates(loc), 'current':CURRENT, 'daily':DAILY,
-        'hourly':'temperature_2m,precipitation_probability', 'timezone':'auto', 'forecast_days':7, 'models':model}, 'https://api.open-meteo.com/v1/forecast')
+    coords = coordinates(loc)
+    try:
+        raw = cached('forecast', {**coords, 'current':CURRENT, 'daily':DAILY,
+            'hourly':'temperature_2m,precipitation_probability', 'timezone':'auto', 'forecast_days':7, 'models':model}, 'https://api.open-meteo.com/v1/forecast')
+    except ServiceError:
+        if model != 'best_match':
+            raise ServiceError('The selected model is unavailable. Choose Automatic best match to use the backup forecast.') from None
+        try:
+            backup = cached('met_norway', {'lat':round(coords['latitude'], 4), 'lon':round(coords['longitude'], 4)}, forecast_fallback.URL, 1800)
+            result = forecast_fallback.normalize(backup)
+            result['risks'] = risks(result['daily'])
+            return result
+        except (ServiceError, KeyError, TypeError, ValueError, IndexError):
+            raise ServiceError('Both forecast providers are currently unavailable. Please retry later.') from None
     daily = rows(raw.get('daily', {}))
     hourly = rows(raw.get('hourly', {}))
     current = raw.get('current')
@@ -132,6 +164,7 @@ def weather(loc):
         raise ServiceError('Current weather is unavailable from the provider.')
     return {'current':current,'daily':daily,'hourly':hourly,'risks':risks(daily),
         'timezone':raw.get('timezone'), 'retrieved_at':raw['retrieved_at'], 'source':'Open-Meteo · '+MODELS[model], 'model':model, 'model_name':MODELS[model],
+        'provider':'Open-Meteo', 'source_url':'https://open-meteo.com/', 'source_note':'', 'is_fallback':False,
         'official_alerts_status':'See the official alert center for live NDMA CAP warnings.'}
 
 def history(loc, start, end):
@@ -178,7 +211,10 @@ def fallback(question, data, language, name):
     for r in data['risks']:
         if r['date'] in selected_dates:
             lines.append(f'{r["date"]}: {r["hi"] if hi else r["advice"]}')
-    lines.append('स्रोत: Open-Meteo मॉडल। पूर्वानुमान बदल सकते हैं। आधिकारिक चेतावनी के लिए IMD देखें।' if hi else 'Source: Open-Meteo models. Forecasts can change; check IMD for official warnings.')
+    source = data.get('source', 'Open-Meteo models')
+    lines.append(f'स्रोत: {source}। पूर्वानुमान बदल सकते हैं। आधिकारिक चेतावनी के लिए IMD देखें।' if hi else f'Source: {source}. Forecasts can change; check IMD for official warnings.')
+    if data.get('source_note'):
+        lines.append(data['source_note'])
     return '\n\n'.join(lines)
 
 def chat(body):

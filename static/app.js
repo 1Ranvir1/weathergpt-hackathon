@@ -56,7 +56,24 @@ async function loadWeather(){if(!locationChoice)return;const id=++generation;con
 function render(d){const c=d.current;$('data-status').textContent='Model forecast';$('temperature').textContent=fmt(c.temperature_2m);$('condition').textContent=conditions[c.weather_code]||'Condition unavailable';$('feels').textContent='Feels like '+fmt(c.apparent_temperature,' °C');$('humidity').textContent=fmt(c.relative_humidity_2m,'%');$('wind').textContent=fmt(c.wind_speed_10m,' km/h');$('precipitation').textContent=fmt(c.precipitation,' mm');$('updated').textContent=`Model valid: ${c.time.replace('T',' ')} · ${d.timezone} | Retrieved: ${new Date(d.retrieved_at).toLocaleString()} · ${d.model_name}`;
  $('forecast').innerHTML=d.daily.map((x,i)=>`<div class="day"><div>${i===0?'Today':new Date(x.time+'T12:00:00').toLocaleDateString('en',{weekday:'short'})}</div><div class="date">${escapeHtml(x.time.slice(5))}</div><div class="icon" title="${escapeHtml(conditions[x.weather_code]||'Unknown')}">${icon(x.weather_code)}</div><div class="temps">${fmt(x.temperature_2m_max,'°')} <span>${fmt(x.temperature_2m_min,'°')}</span></div><div class="rain">${fmt(x.precipitation_probability_max,'%')}</div></div>`).join('');
  $('risks').innerHTML=d.risks.length?d.risks.map(r=>`<div class="risk"><strong>${escapeHtml(r.type)} · ${escapeHtml(r.date)}</strong><br>${escapeHtml(r.advice)}<br><small>${escapeHtml(r.detail)}</small></div>`).join(''):'<p class="muted small">No app thresholds triggered in the next 7 days. Check official warnings before making weather-sensitive plans.</p>';
- const h=d.hourly.filter(x=>x.time>=c.time.slice(0,13)+':00').slice(0,24);drawChart(h);
+ const h=d.hourly.filter(x=>x.time>=c.time.slice(0,13)+':00').slice(0,24);drawChart(h);renderForecastSource(d);
+}
+function renderForecastSource(data) {
+  $('data-status').textContent = data.is_fallback ? 'Backup forecast · MET Norway' : 'Model forecast';
+  $('updated').textContent = `Model valid: ${data.current.time.replace('T',' ')} · ${data.timezone} | Retrieved: ${new Date(data.retrieved_at).toLocaleString()} · ${data.source}`;
+  let note = $('forecast-source-note');
+  if (!note) {
+    note = document.createElement('p');
+    note.id = 'forecast-source-note';
+    note.className = 'small muted';
+    $('updated').after(note);
+  }
+  note.textContent = data.source_note || '';
+  note.hidden = !data.source_note;
+  $('model-note').textContent = `${data.source} · Maps use their own ECMWF model`;
+  const link = document.querySelector('footer a');
+  link.href = data.source_url || 'https://open-meteo.com/';
+  link.textContent = 'Forecast data by ' + (data.provider || 'Open-Meteo');
 }
 function drawChart(hours){const valid=hours.filter(x=>Number.isFinite(x.temperature_2m));if(!valid.length){$('chart').textContent='Hourly temperatures unavailable.';return;}const lo=Math.floor(Math.min(...valid.map(x=>x.temperature_2m)))-2,hi=Math.ceil(Math.max(...valid.map(x=>x.temperature_2m)))+2;const px=i=>42+i*510/Math.max(hours.length-1,1),py=v=>122-(v-lo)/(hi-lo)*100;let path='',pen=false;hours.forEach((h,i)=>{if(!Number.isFinite(h.temperature_2m)){pen=false;return;}path+=`${pen?'L':'M'}${px(i)},${py(h.temperature_2m)} `;pen=true;});let grid='';for(let i=0;i<3;i++){const v=lo+(hi-lo)*i/2;grid+=`<line class="grid" x1="38" y1="${py(v)}" x2="560" y2="${py(v)}"/><text x="0" y="${py(v)+4}">${v.toFixed(0)}°</text>`;}const labels=hours.map((h,i)=>i%6===0?`<text x="${px(i)}" y="150" text-anchor="middle">${h.time.slice(11,16)}</text>`:'').join('');$('chart').innerHTML=`<svg viewBox="0 0 580 160" role="img" aria-label="Hourly temperature forecast in degrees Celsius">${grid}<path class="line" d="${path}"/>${labels}</svg>`;}
 function addMessage(role,text,meta=''){const div=document.createElement('div');div.className='message '+role;div.textContent=text;if(meta){const label=document.createElement('small');label.textContent='\n\n'+meta;div.append(label);}$('messages').append(div);uiMotion.reveal(div);window.dispatchEvent(new CustomEvent('weather-message',{detail:{role,text}}));$('messages').scrollTo({top:$('messages').scrollHeight,behavior:uiMotion.reduced?'instant':'smooth'});return div;}

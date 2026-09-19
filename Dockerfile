@@ -1,6 +1,6 @@
 FROM python:3.12-slim
 WORKDIR /app
-COPY app.py intelligence.py public_guard.py ./
+COPY app.py intelligence.py public_guard.py forecast_fallback.py ./
 COPY static ./static
 RUN useradd --create-home weather && mkdir /app/.local && chown -R weather:weather /app
 USER weather
