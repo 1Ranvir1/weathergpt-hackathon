@@ -15,7 +15,18 @@
   document.querySelectorAll('[data-layer]').forEach(button=>{
     button.querySelector('span').innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+paths[button.dataset.layer]+'"/></svg>';
   });
-  let layer = 'temp', timer, searchId = 0, opener;
+  let layer = 'temp', timer, searchId = 0, opener, originCard;
+  let motion, closing = false, loading = false;
+  const canvas = frame.parentElement;
+  const loader = document.createElement('div');
+  loader.className = 'map-loading';
+  loader.setAttribute('aria-hidden', 'true');
+  loader.innerHTML = '<span class="map-loading-orbit"></span><strong>Bringing your forecast into view</strong><span>Connecting to Windy…</span>';
+  canvas.append(loader);
+  for (const id of ['open-weather-map','open-map-link','map-nav']) {
+    $(id).setAttribute('aria-haspopup', 'dialog');
+    $(id).setAttribute('aria-controls', dialog.id);
+  }
   function mapURL(preview=false) {
     const loc=locationChoice || {latitude:19.076,longitude:72.8777};
     const query=new URLSearchParams({type:'map',location:'coordinates',lat:loc.latitude,lon:loc.longitude,
@@ -36,30 +47,95 @@
     $('preview-layer-label').textContent=names[layer]+' · '+(locationChoice?.name||'Selected location');
   }
   function loadMap(){
+    if (!dialog.open || closing) return;
     clearTimeout(timer);
+    loading = true;
+    canvas.classList.add('is-loading');
+    canvas.setAttribute('aria-busy', 'true');
     $('map-state').textContent='Loading '+names[layer].toLowerCase()+' map…';
     frame.src=mapURL();
     $('map-external').href='https://www.windy.com/?'+layer+','+(locationChoice?.latitude||0)+','+(locationChoice?.longitude||0)+',5';
-    timer=setTimeout(()=>{$('map-state').textContent='Map taking too long? Try Reload or open on Windy.';},20000);
+    timer=setTimeout(()=>{
+      finishLoading();
+      $('map-state').textContent='Map taking too long? Try Reload or open on Windy.';
+    },20000);
+  }
+  function finishLoading() {
+    loading = false;
+    canvas.classList.remove('is-loading');
+    canvas.setAttribute('aria-busy', 'false');
   }
   frame.addEventListener('load',()=>{
+    if (!dialog.open || closing || !frame.hasAttribute('src')) return;
     clearTimeout(timer);
+    finishLoading();
     $('map-state').textContent=names[layer]+' · ECMWF · Use the map timeline below to change forecast time';
   });
-  function openMap(){
+  // Animate the actual modal from its preview; the iframe stays inside its native dialog.
+  function collapsedTransform() {
+    const target = dialog.getBoundingClientRect();
+    const source = originCard?.getBoundingClientRect();
+    if (!source || !source.width || source.bottom <= 0 || source.top >= innerHeight) {
+      return 'translateY(24px) scale(.96)';
+    }
+    const x = source.left + source.width / 2 - target.left - target.width / 2;
+    const y = source.top + source.height / 2 - target.top - target.height / 2;
+    return `translate(${x}px, ${y}px) scale(${source.width / target.width}, ${source.height / target.height})`;
+  }
+  function openMap(event){
     if(dialog.open)return;
-    opener=document.activeElement;
+    opener=event?.currentTarget || document.activeElement;
+    originCard=opener?.closest('.map-preview-card');
+    closing=false;
+    dialog.classList.remove('is-closing');
     dialog.showModal();document.body.classList.add('map-is-open');
     updateSummary();loadMap();
-    $('close-weather-map').focus();
+    if (!uiMotion.reduced && dialog.animate) {
+      motion = dialog.animate([
+        {opacity: .25, transform: collapsedTransform()},
+        {opacity: 1, transform: 'translate(0, 0) scale(1)'}
+      ], {duration: 480, easing: uiMotion.ease});
+    }
+    $('close-weather-map').focus({preventScroll:true});
   }
-  function closeMap(){dialog.close();}
+  async function closeMap(){
+    if (!dialog.open || closing) return;
+    closing = true;
+    clearTimeout(timer);
+    searchId++;
+    // Leave fullscreen before measuring the return destination.
+    if(document.fullscreenElement===dialog) {
+      try {await document.exitFullscreen();} catch {}
+    }
+    const current = getComputedStyle(dialog);
+    const from = {opacity: current.opacity, transform: current.transform};
+    motion?.cancel();
+    dialog.classList.add('is-closing');
+    if (!uiMotion.reduced && dialog.animate) {
+      motion = dialog.animate([
+        from,
+        {opacity: 0, transform: collapsedTransform()}
+      ], {duration: 320, easing: 'cubic-bezier(.4, 0, .2, 1)', fill: 'forwards'});
+      try {await motion.finished;} catch {}
+    }
+    if (dialog.open) dialog.close();
+  }
+  dialog.addEventListener('cancel', event => {event.preventDefault();closeMap();});
+  dialog.addEventListener('click', event => {
+    const rect = dialog.getBoundingClientRect();
+    if (event.target === dialog && (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom)) closeMap();
+  });
   dialog.addEventListener('close',()=>{
+    motion?.cancel();
+    closing=false;
+    dialog.classList.remove('is-closing');
     clearTimeout(timer);searchId++;
+    finishLoading();
     document.body.classList.remove('map-is-open');
     frame.removeAttribute('src');
     if(document.fullscreenElement===dialog)document.exitFullscreen().catch(()=>{});
-    opener?.focus();
+    if (opener?.isConnected && opener.getClientRects().length) opener.focus({preventScroll:true});
+    else document.querySelector('[data-view].active')?.focus({preventScroll:true});
   });
   for(const id of ['open-weather-map','open-map-link','map-nav'])$(id).onclick=openMap;
   $('close-weather-map').onclick=closeMap;
@@ -70,6 +146,7 @@
     catch {$('map-state').textContent='Browser fullscreen unavailable. The expanded map is still usable.';}
   };
   document.querySelectorAll('[data-layer]').forEach(button=>button.onclick=()=>{
+    if (closing || (layer === button.dataset.layer && !loading)) return;
     layer=button.dataset.layer;
     document.querySelectorAll('[data-layer]').forEach(b=>{b.classList.toggle('selected',b===button);b.setAttribute('aria-pressed',String(b===button));});
     loadMap();updatePreview();

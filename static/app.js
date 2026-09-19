@@ -1,4 +1,45 @@
 const $ = id => document.getElementById(id);
+// Shared motion keeps interactions consistent, including reduced-motion preferences.
+const uiMotion = (() => {
+  const preference = matchMedia('(prefers-reduced-motion: reduce)');
+  const ease = 'cubic-bezier(.22, 1, .36, 1)';
+  let transition, revision = 0;
+  function reveal(element) {
+    if (!preference.matches && element?.animate) {
+      element.animate([
+        {opacity: 0, transform: 'translateY(12px)'},
+        {opacity: 1, transform: 'translateY(0)'}
+      ], {duration: 320, easing: ease});
+    }
+  }
+  function changeLayout(update) {
+    const current = ++revision;
+    transition?.skipTransition();
+    if (preference.matches || !document.startViewTransition) {
+      update();
+      reveal(document.querySelector('.content > section:not([hidden])'));
+      return;
+    }
+    transition = document.startViewTransition(() => {
+      if (current === revision) update();
+    });
+    // A newer interaction can skip a snapshot before it becomes ready.
+    transition.ready.catch(() => {});
+  }
+  preference.addEventListener('change', () => {
+    if (!preference.matches) return;
+    transition?.skipTransition();
+    document.getAnimations().forEach(animation => {
+      if (Number.isFinite(animation.effect?.getComputedTiming().endTime)) animation.finish();
+    });
+  });
+  document.addEventListener('click', event => {
+    const button = event.target.closest('button');
+    if (!button || button.disabled || button.classList.contains('preview-open') || preference.matches) return;
+    button.animate?.([{scale: '.96'}, {scale: '1'}], {duration: 260, easing: ease});
+  });
+  return {get reduced() {return preference.matches;}, ease, reveal, changeLayout};
+})();
 let locationChoice = null, forecast = null, messages = [], generation = 0, chatBusy = false, historyGeneration = 0, chatGeneration = 0;
 const fmt = (v, unit='') => v == null ? '—' : `${v}${unit}`;
 const escapeHtml = v => String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -18,11 +59,23 @@ function render(d){const c=d.current;$('data-status').textContent='Model forecas
  const h=d.hourly.filter(x=>x.time>=c.time.slice(0,13)+':00').slice(0,24);drawChart(h);
 }
 function drawChart(hours){const valid=hours.filter(x=>Number.isFinite(x.temperature_2m));if(!valid.length){$('chart').textContent='Hourly temperatures unavailable.';return;}const lo=Math.floor(Math.min(...valid.map(x=>x.temperature_2m)))-2,hi=Math.ceil(Math.max(...valid.map(x=>x.temperature_2m)))+2;const px=i=>42+i*510/Math.max(hours.length-1,1),py=v=>122-(v-lo)/(hi-lo)*100;let path='',pen=false;hours.forEach((h,i)=>{if(!Number.isFinite(h.temperature_2m)){pen=false;return;}path+=`${pen?'L':'M'}${px(i)},${py(h.temperature_2m)} `;pen=true;});let grid='';for(let i=0;i<3;i++){const v=lo+(hi-lo)*i/2;grid+=`<line class="grid" x1="38" y1="${py(v)}" x2="560" y2="${py(v)}"/><text x="0" y="${py(v)+4}">${v.toFixed(0)}°</text>`;}const labels=hours.map((h,i)=>i%6===0?`<text x="${px(i)}" y="150" text-anchor="middle">${h.time.slice(11,16)}</text>`:'').join('');$('chart').innerHTML=`<svg viewBox="0 0 580 160" role="img" aria-label="Hourly temperature forecast in degrees Celsius">${grid}<path class="line" d="${path}"/>${labels}</svg>`;}
-function addMessage(role,text,meta=''){const div=document.createElement('div');div.className='message '+role;div.textContent=text;if(meta){const label=document.createElement('small');label.textContent='\n\n'+meta;div.append(label);}$('messages').append(div);window.dispatchEvent(new CustomEvent('weather-message',{detail:{role,text}}));$('messages').scrollTop=$('messages').scrollHeight;return div;}
+function addMessage(role,text,meta=''){const div=document.createElement('div');div.className='message '+role;div.textContent=text;if(meta){const label=document.createElement('small');label.textContent='\n\n'+meta;div.append(label);}$('messages').append(div);uiMotion.reveal(div);window.dispatchEvent(new CustomEvent('weather-message',{detail:{role,text}}));$('messages').scrollTo({top:$('messages').scrollHeight,behavior:uiMotion.reduced?'instant':'smooth'});return div;}
 async function send(e){e.preventDefault();if(!forecast||chatBusy)return;const question=$('question').value.trim();if(!question)return;const id=generation, chatId=chatGeneration;chatBusy=true;$('send').disabled=true;addMessage('user',question);$('question').value='';const waiting=addMessage('assistant','Checking the forecast…');try{const d=await api('/api/chat',{question,location:locationChoice,language:$('language').value,model:$('forecast-model')?.value||'best_match',profile:$('advice-profile')?.value||'general',messages});if(id!==generation||chatId!==chatGeneration){waiting.remove();return;}waiting.remove();addMessage('assistant',d.answer,[d.mode,d.notice].filter(Boolean).join(' · '));messages.push({role:'user',content:question},{role:'assistant',content:d.answer});messages=messages.slice(-6);}catch(e){if(id===generation&&chatId===chatGeneration){waiting.textContent=e.message;waiting.classList.add('failure');}else waiting.remove();}finally{chatBusy=false;$('send').disabled=!forecast;}}
 $('search-form').onsubmit=search;$('refresh').onclick=loadWeather;$('chat-form').onsubmit=send;$('clear-chat').onclick=clearChat;
 document.querySelectorAll('[data-question]').forEach(b=>b.onclick=()=>{$('question').value=b.dataset.question;if($('language').value==='hi')$('question').value=({'Will it rain tomorrow?':'क्या कल बारिश होगी?','What is the forecast this week?':'इस सप्ताह मौसम कैसा रहेगा?','Are there official weather warnings?':'क्या आधिकारिक मौसम चेतावनी है?'})[b.dataset.question];$('chat-form').requestSubmit();});
-document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>{document.querySelectorAll('[data-view]').forEach(x=>x.classList.toggle('active',x===b));['overview','history','alerts','climate'].forEach(id=>$(id).hidden=b.dataset.view!==id);$('page-name').textContent=b.textContent.trim();});
+function selectView(button) {
+  document.querySelectorAll('[data-view]').forEach(item => {
+    item.classList.toggle('active', item === button);
+    if (item === button) item.setAttribute('aria-current', 'page');
+    else item.removeAttribute('aria-current');
+  });
+  ['overview','history','alerts','climate'].forEach(id => $(id).hidden = button.dataset.view !== id);
+  $('page-name').textContent = button.textContent.trim();
+}
+document.querySelector('[data-view="overview"]').setAttribute('aria-current', 'page');
+document.querySelectorAll('[data-view]').forEach(button => button.onclick = () => {
+  uiMotion.changeLayout(() => selectView(button));
+});
 $('history-form').onsubmit=async e=>{e.preventDefault();if(!locationChoice){error('Select a location first.');return;}error();const id=++historyGeneration;const q=params();q.set('start',$('start-date').value);q.set('end',$('end-date').value);$('history-result').textContent='Loading historical reanalysis…';try{const d=await api('/api/history?'+q);if(id!==historyGeneration)return;$('history-result').innerHTML=`<div class="summary"><div>Mean temperature<strong>${fmt(d.mean_temperature,' °C')}</strong><small>${d.temperature_days} valid days</small></div><div>Total precipitation<strong>${fmt(d.total_precipitation,' mm')}</strong><small>${d.rain_days} valid days</small></div></div><p class="muted small">${escapeHtml(d.source)} · ${escapeHtml(d.note)}</p><div class="table-scroll"><table><thead><tr><th>Date</th><th>Mean temperature (°C)</th><th>Precipitation (mm)</th></tr></thead><tbody>${d.daily.map(r=>`<tr><td>${escapeHtml(r.time)}</td><td>${fmt(r.temperature_2m_mean)}</td><td>${fmt(r.precipitation_sum)}</td></tr>`).join('')}</tbody></table></div>`;}catch(e){if(id===historyGeneration){$('history-result').textContent='';error(e.message);}}};
 $('export').onclick=()=>{if(!forecast)return;const csv=['date,max_temperature_C,min_temperature_C,rain_probability_percent,precipitation_mm,wind_gust_kmh',...forecast.daily.map(d=>[d.time,d.temperature_2m_max,d.temperature_2m_min,d.precipitation_probability_max,d.precipitation_sum,d.wind_gusts_10m_max].join(','))].join('\r\n');const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download=`WeatherGPT-${locationChoice.name.replace(/[^a-z0-9]/gi,'_')}-forecast.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
 const end=new Date();end.setDate(end.getDate()-7);const start=new Date(end);start.setDate(start.getDate()-29);const isoLocal=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;['start-date','end-date'].forEach(id=>$(id).max=isoLocal(end));$('start-date').value=isoLocal(start);$('end-date').value=isoLocal(end);

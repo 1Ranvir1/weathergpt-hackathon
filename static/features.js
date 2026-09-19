@@ -154,12 +154,12 @@
   $('simple-mode').setAttribute('aria-pressed',String(mode==='simple'));
   $('advanced-mode').setAttribute('aria-pressed',String(mode==='advanced'));
   $('view-mode-description').textContent=t[mode==='simple'?2:3];
-  if(mode==='simple'){
-   if(!$('history').hidden||!$('climate').hidden)document.querySelector('[data-view="overview"]').click();
-   if($('weather-map-dialog').open)$('weather-map-dialog').close();
+   if(mode==='simple'){
+    if(!$('history').hidden||!$('climate').hidden)selectView(document.querySelector('[data-view="overview"]'));
+    if($('weather-map-dialog').open)$('close-weather-map').click();
   }
  }
- function setMode(value){mode=value;try{localStorage.setItem('wg-view-mode',mode);}catch{}renderMode();}
+  function setMode(value){uiMotion.changeLayout(()=>{mode=value;try{localStorage.setItem('wg-view-mode',mode);}catch{}renderMode();});}
  $('simple-mode').onclick=()=>setMode('simple');$('advanced-mode').onclick=()=>setMode('advanced');
  $('language').addEventListener('change',renderMode);
  renderMode();
