@@ -1,0 +1,10 @@
+.env
+.local
+.git
+.venv
+__pycache__
+tests
+*.png
+*.zip
+*.log
+.render-deploy

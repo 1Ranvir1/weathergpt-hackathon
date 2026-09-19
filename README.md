@@ -1,6 +1,6 @@
 # WeatherGPT — complete local hackathon project
 
-Public demo details: `LIVE_LINK.md`. VS Code presentation and Docker instructions: `PRESENTATION.md`. The public link is temporary and depends on the running computer; it is not an always-on deployment.
+Render website: https://weathergpt-7jyp.onrender.com. Deployment details: `DEPLOYMENT.md`. VS Code presentation and Docker instructions: `PRESENTATION.md`. Render runs independently of your laptop. Free instances sleep after 15 minutes without traffic and wake on the next visit, usually in about a minute.
 
 Weather intelligence for India, Problem Statement 26068. Python 3.10+ backend with a responsive HTML/CSS/JavaScript frontend. No third-party Python packages required.
 

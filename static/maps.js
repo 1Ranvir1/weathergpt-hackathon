@@ -1,0 +1,95 @@
+// Windy's official embed owns its map, legend, animation and forecast timeline.
+// Do not inject controls or make assumptions about its cross-origin internals.
+(() => {
+  const dialog = $('weather-map-dialog');
+  const frame = $('weather-map-frame');
+  const names = {temp:'Temperature',rain:'Rain',wind:'Wind',clouds:'Clouds',rh:'Humidity',pressure:'Pressure'};
+  const paths = {
+    temp:'M10 14.8V5a2 2 0 0 1 4 0v9.8a4 4 0 1 1-4 0ZM12 8v9',
+    rain:'M12 3S5 11 5 15a7 7 0 0 0 14 0c0-4-7-12-7-12Z',
+    wind:'M3 8h12a3 3 0 1 0-3-3M3 12h16a3 3 0 1 1-3 3M3 16h5a3 3 0 1 1-3 3',
+    clouds:'M6 18a4 4 0 0 1-1-7.9A6 6 0 0 1 16.6 9 4.5 4.5 0 1 1 1.9 9Z',
+    rh:'M12 3S5 11 5 15a7 7 0 0 0 14 0c0-4-7-12-7-12ZM9 17l6-6M9 11h.01M15 17h.01',
+    pressure:'M8 19a8 8 0 1 1 8 0ZM12 15l4-7M6 10h1M12 5v1M18 10h-1'
+  };
+  document.querySelectorAll('[data-layer]').forEach(button=>{
+    button.querySelector('span').innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+paths[button.dataset.layer]+'"/></svg>';
+  });
+  let layer = 'temp', timer, searchId = 0, opener;
+  function mapURL(preview=false) {
+    const loc=locationChoice || {latitude:19.076,longitude:72.8777};
+    const query=new URLSearchParams({type:'map',location:'coordinates',lat:loc.latitude,lon:loc.longitude,
+      zoom:preview?'6':'5',level:'surface',overlay:layer,product:'ecmwf',metricTemp:'°C',metricWind:'km/h',metricRain:'mm',
+      marker:'true',detailLat:loc.latitude,detailLon:loc.longitude});
+    return 'https://embed.windy.com/embed.html?'+query;
+  }
+  function updateSummary(){
+    $('map-place').textContent=locationChoice?[locationChoice.name,locationChoice.admin1].filter(Boolean).join(', '):'Selected location';
+    const c=forecast?.current;
+    $('map-temperature').textContent=fmt(c?.temperature_2m,' °C');
+    $('map-condition').textContent=c?(conditions[c.weather_code]||'Condition unavailable'):'Local summary unavailable or loading';
+    $('map-humidity').textContent=fmt(c?.relative_humidity_2m,'%');
+    $('map-wind').textContent=fmt(c?.wind_speed_10m,' km/h');
+  }
+  function updatePreview(){
+    $('map-preview').src=mapURL(true);
+    $('preview-layer-label').textContent=names[layer]+' · '+(locationChoice?.name||'Selected location');
+  }
+  function loadMap(){
+    clearTimeout(timer);
+    $('map-state').textContent='Loading '+names[layer].toLowerCase()+' map…';
+    frame.src=mapURL();
+    $('map-external').href='https://www.windy.com/?'+layer+','+(locationChoice?.latitude||0)+','+(locationChoice?.longitude||0)+',5';
+    timer=setTimeout(()=>{$('map-state').textContent='Map taking too long? Try Reload or open on Windy.';},20000);
+  }
+  frame.addEventListener('load',()=>{
+    clearTimeout(timer);
+    $('map-state').textContent=names[layer]+' · ECMWF · Use the map timeline below to change forecast time';
+  });
+  function openMap(){
+    if(dialog.open)return;
+    opener=document.activeElement;
+    dialog.showModal();document.body.classList.add('map-is-open');
+    updateSummary();loadMap();
+    $('close-weather-map').focus();
+  }
+  function closeMap(){dialog.close();}
+  dialog.addEventListener('close',()=>{
+    clearTimeout(timer);searchId++;
+    document.body.classList.remove('map-is-open');
+    frame.removeAttribute('src');
+    if(document.fullscreenElement===dialog)document.exitFullscreen().catch(()=>{});
+    opener?.focus();
+  });
+  for(const id of ['open-weather-map','open-map-link','map-nav'])$(id).onclick=openMap;
+  $('close-weather-map').onclick=closeMap;
+  $('map-retry').onclick=loadMap;
+  $('map-recenter').onclick=loadMap;
+  $('map-fullscreen').onclick=async()=>{
+    try {if(document.fullscreenElement)await document.exitFullscreen();else await dialog.requestFullscreen();}
+    catch {$('map-state').textContent='Browser fullscreen unavailable. The expanded map is still usable.';}
+  };
+  document.querySelectorAll('[data-layer]').forEach(button=>button.onclick=()=>{
+    layer=button.dataset.layer;
+    document.querySelectorAll('[data-layer]').forEach(b=>{b.classList.toggle('selected',b===button);b.setAttribute('aria-pressed',String(b===button));});
+    loadMap();updatePreview();
+  });
+  $('map-search-form').onsubmit=async event=>{
+    event.preventDefault();const id=++searchId;const results=$('map-search-results');
+    results.textContent='Searching locations…';
+    try {
+      const data=await api('/api/locations?q='+encodeURIComponent($('map-search').value.trim()));
+      if(id!==searchId)return;
+      results.replaceChildren();
+      if(!data.results.length){results.textContent='No matching locations. Try a nearby city.';return;}
+      data.results.forEach(loc=>{
+        const button=document.createElement('button');button.textContent=[loc.name,loc.admin1,loc.country].filter(Boolean).join(', ');
+        button.onclick=()=>{searchId++;results.replaceChildren();$('city').value=loc.name;$('map-search').value=loc.name;choose(loc);};
+        results.append(button);
+      });
+    }catch(e){if(id===searchId)results.textContent=e.message;}
+  };
+  window.addEventListener('weather-location-changed',()=>{updateSummary();updatePreview();if(dialog.open)loadMap();});
+  window.addEventListener('weather-data-changed',updateSummary);
+  updatePreview();
+})();
