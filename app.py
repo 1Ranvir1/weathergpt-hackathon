@@ -20,7 +20,7 @@ from urllib.error import URLError, HTTPError
 from email.utils import parsedate_to_datetime
 
 ROOT = Path(__file__).parent
-STATIC_FILES = {'/':'index.html','/style.css':'style.css','/app.js':'app.js','/maps.js':'maps.js','/maps.css':'maps.css','/features.js':'features.js','/features.css':'features.css'}
+STATIC_FILES = {'/':'index.html','/style.css':'style.css','/app.js':'app.js','/maps.js':'maps.js','/maps.css':'maps.css','/features.js':'features.js','/features.css':'features.css','/experience.js':'experience.js','/experience.css':'experience.css','/suncalc.js':'suncalc.js','/astronomy.js':'astronomy.js','/SunCalc-LICENSE.txt':'SunCalc-LICENSE.txt'}
 
 def frontend_ready():
     """A healthy deployment must include the complete, readable website."""
