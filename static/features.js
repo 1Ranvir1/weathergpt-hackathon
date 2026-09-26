@@ -28,22 +28,24 @@
  const savedLanguage=storage.read('wg-language','en');if(locales[savedLanguage])$('language').value=savedLanguage;
  $('language').addEventListener('change',()=>{stopVoice();translate();});translate();
 
- // Voice is user-initiated; recognition never auto-sends the transcript.
+ // Voice is user-initiated and sends the final transcript when recognition ends.
  let recognition=null,latestAnswer='',latestLanguage=$('language').value;
  const Speech=window.SpeechRecognition||window.webkitSpeechRecognition;
  function voiceStatus(text){$('voice-status').textContent=text;}
- function stopVoice(){if(recognition){recognition.abort();recognition=null;}window.speechSynthesis?.cancel();$('voice-start').disabled=false;}
+ function stopVoice(){if(recognition){const old=recognition;recognition=null;old.abort();}window.speechSynthesis?.cancel();$('voice-start').disabled=false;}
  $('voice-start').onclick=()=>{
   stopVoice();
   if(!Speech){voiceStatus('Speech recognition is unavailable in this browser. Try Chrome/Edge or type your question.');return;}
-  const current=new Speech();recognition=current;current.lang=locales[$('language').value];current.interimResults=true;current.continuous=false;
-  voiceStatus('Listening… Speak in the selected language. Review the transcript, then press Send.');$('voice-start').disabled=true;
-  current.onresult=e=>{$('question').value=Array.from(e.results).map(r=>r[0].transcript).join(' ').slice(0,1500);};
-  current.onerror=e=>{voiceStatus('Microphone/recognition unavailable: '+e.error+'. You can still type your question.');};
-  current.onend=()=>{recognition=null;$('voice-start').disabled=false;};
+  const current=new Speech();let receivedTranscript=false;recognition=current;current.lang=locales[$('language').value];current.interimResults=true;current.continuous=false;
+  voiceStatus('Listening… Speak in the selected language. Pause when you finish to send.');$('voice-start').disabled=true;
+  current.onresult=e=>{receivedTranscript=true;$('question').value=Array.from(e.results).map(r=>r[0].transcript).join(' ').slice(0,1500);};
+  current.onerror=e=>{current.failed=true;voiceStatus('Microphone/recognition unavailable: '+e.error+'. You can still type your question.');};
+  current.onend=()=>{if(recognition!==current)return;recognition=null;$('voice-start').disabled=false;if(receivedTranscript&&!current.failed&&$('question').value.trim()){if(locationChoice&&!chatBusy){$('chat-form').requestSubmit();voiceStatus('Question sent.');}else voiceStatus('Your transcript is ready. Wait for weather to load, then press Send.');}};
   try{current.start();}catch{recognition=null;$('voice-start').disabled=false;voiceStatus('Could not start speech recognition. Check microphone permissions.');}
  };
  $('voice-stop').onclick=()=>{stopVoice();voiceStatus('Voice stopped.');};
+ $('chat-form').addEventListener('submit',stopVoice);
+ window.addEventListener('pagehide',stopVoice);
  window.addEventListener('weather-message',e=>{if(e.detail.role==='assistant'&&!e.detail.text.includes('Checking the forecast')){latestAnswer=e.detail.text;latestLanguage=$('language').value;}});
  $('voice-read').onclick=()=>{
   stopVoice();if(!latestAnswer){voiceStatus('Ask a question first, then read its answer.');return;}
@@ -57,7 +59,7 @@
  };
  $('locate-me').onclick=()=>{
   if(!navigator.geolocation){error('Location access is unavailable. Search a city instead.');return;}
-  navigator.geolocation.getCurrentPosition(p=>{choose({name:'My location',latitude:p.coords.latitude,longitude:p.coords.longitude});},()=>error('Location access denied or unavailable. Search your city instead.'),{timeout:12000,maximumAge:300000});
+  navigator.geolocation.getCurrentPosition(p=>{choose({name:'My location',latitude:p.coords.latitude,longitude:p.coords.longitude,timezone:Intl.DateTimeFormat().resolvedOptions().timeZone});},()=>error('Location access denied or unavailable. Search your city instead.'),{timeout:12000,maximumAge:300000});
  };
  $('forecast-model').onchange=()=>{clearChat();loadWeather();$('model-comparison').replaceChildren();};
  let comparisonId=0;
@@ -148,6 +150,7 @@
  let mode='simple';
  try{if(localStorage.getItem('wg-view-mode')==='advanced')mode='advanced';}catch{}
  function renderMode(){
+  if(document.body.classList.contains("app-experience")){document.body.dataset.uiMode="advanced";return;}
   document.body.dataset.uiMode=mode;
   const t=copy[$('language').value]||copy.en;
   $('simple-mode').textContent=t[0];$('advanced-mode').textContent=t[1];
