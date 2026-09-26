@@ -74,6 +74,10 @@ class DeploymentTests(unittest.TestCase):
                 ('/maps.css', 'text/css'),
                 ('/features.js', 'javascript'),
                 ('/features.css', 'text/css'),
+                ('/experience.js', 'javascript'),
+                ('/experience.css', 'text/css'),
+                ('/suncalc.js', 'javascript'),
+                ('/astronomy.js', 'javascript'),
                 ('/api/health', 'application/json'),
             ):
                 with self.subTest(path=path), urlopen(base + path, timeout=5) as response:
