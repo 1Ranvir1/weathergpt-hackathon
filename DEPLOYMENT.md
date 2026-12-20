@@ -70,3 +70,15 @@ Never commit a key or `.env`. OpenAI usage is billed separately from hosting.
 No local or agent runtime credentials should be copied into the deployment.
 
 Browser notifications still require each visitor to keep the website open.
+
+
+## Dawn Shelf regional map and membership
+
+WeatherGPT now retrieves current conditions, daily forecasts and the regional map from the MET Norway Locationforecast API. The built-in map uses public-domain Natural Earth 5.1.2 land, boundary-line and populated-place data. Search uses the local city catalogue; it does not call a third-party geocoder. The 48-hour display interpolates a bounded 3×3 grid of forecast samples rather than claiming street-level accuracy. No radar observations are shown.
+
+- MET Norway forecasts: CC BY 4.0, https://docs.api.met.no/doc/TermsOfService.html
+- Natural Earth geography: public domain, https://www.naturalearthdata.com/about/terms-of-use/
+- Data assets are distilled from https://github.com/nvkelso/natural-earth-vector/tree/v5.1.2/geojson
+- Commercial-licence-dependent alternate model comparison, archive and climate endpoints are disabled pending a compatible replacement.
+- The MET client caches provider responses (including Expires and Last-Modified), throttles requests, and makes conditional requests after expiry. The free Render instance cache is ephemeral between restarts.
+- Keep WEATHER_MEMBERSHIP=0 and WEATHER_PLAY_VERIFY=0 during migration and local/internal-test preparation. Enable them only after the subscription and Google Publisher credentials are ready. A durable quota DB is required before public membership launch.

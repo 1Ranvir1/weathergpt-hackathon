@@ -1,1 +1,1 @@
-# Python 3.10+ standard library only. No pip install required.
+google-auth[requests]>=2.35,<3

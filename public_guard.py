@@ -40,3 +40,15 @@ def claim_ai_request():
         if used>=limit:return False
         db.execute('UPDATE usage SET calls=calls+1 WHERE day=?',(today,))
         return True
+
+def allow_map():
+    # Separate global cap: one view fetches at most nine forecast coordinates.
+    now = time.monotonic()
+    with LOCK:
+        q = REQUESTS.setdefault('regional_map',deque())
+        while q and now-q[0]>=60:
+            q.popleft()
+        if len(q)>=10:
+            return False
+        q.append(now)
+        return True

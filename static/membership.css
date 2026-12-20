@@ -1,0 +1,14 @@
+ .weather-plan {display:none}
+.weather-locked .weather-plan {
+  display:grid; align-content:center; justify-items:start; min-height:100%; padding:24px;
+  border:1px solid var(--line); background:var(--glass); border-radius:22px;
+}
+.weather-locked .windy-screen > :not(.weather-plan),
+.weather-locked .week-screen > :not(.weather-plan),
+.weather-locked .map-preview-card {display:none!important}
+.weather-plan a, .weather-quota a {color:var(--ink); text-decoration:underline; text-underline-offset:3px}
+.weather-plan h2 {margin:0; font-size:26px}
+.weather-plan p {max-width:34ch; margin:12px 0 20px}
+.weather-quota {font-size:12px; color:var(--muted); display:flex; justify-content:space-between}
+.weather-quota:has(span:empty):not(:has(a:not([hidden]))) {display:none}
+.weather-plan a {margin-bottom:14px}

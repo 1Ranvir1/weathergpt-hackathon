@@ -46,8 +46,8 @@ class IntelligenceTests(unittest.TestCase):
         with self.assertRaises(ValueError): app.weather({'latitude':20,'longitude':70,'model':'invented'})
     def test_model_passed_to_provider(self):
         with patch.object(app,'cached',side_effect=app.ServiceError('stop')) as mock:
-            with self.assertRaises(app.ServiceError): app.weather({'latitude':20,'longitude':70,'model':'gfs_global'})
-        self.assertEqual(mock.call_args.args[1]['models'],'gfs_global')
+            with self.assertRaises(ValueError): app.weather({'latitude':20,'longitude':70,'model':'gfs_global'})
+        mock.assert_not_called()
     def test_localized_templates(self):
         d={'timezone':'Asia/Kolkata','daily':[{'time':'2026-01-01'},{'time':'2026-01-02','temperature_2m_max':31}], 'model_name':'GFS'}
         for lang,words in intel.LANGUAGES.items():

@@ -12,6 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import app
 import forecast_fallback
 import intelligence
+import met_data
 
 
 def provider_data(now, step=1):
@@ -73,39 +74,25 @@ class FallbackForecastTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             forecast_fallback.normalize(raw, self.now)
 
-    def test_automatic_mode_recovers_from_primary_failure(self):
-        with patch.object(app, 'cached', side_effect=[app.ServiceError('HTTP 429'), provider_data(datetime.now(timezone.utc))]) as cached:
+    def test_primary_uses_only_met_norway(self):
+        with patch.object(met_data, 'locationforecast',return_value=provider_data(datetime.now(timezone.utc))) as provider:
             result = app.weather(self.loc)
-        self.assertTrue(result['is_fallback'])
+        self.assertFalse(result['is_fallback'])
         self.assertIn('risks', result)
-        self.assertEqual(cached.call_args.args[0], 'met_norway')
-        self.assertEqual(cached.call_args.args[1], {'lat': 19.076, 'lon': 72.8777})
+        self.assertEqual(result['provider'],'MET Norway')
+        provider.assert_called_once_with(19.076,72.8777)
 
-    def test_explicit_models_are_never_silently_substituted(self):
-        for model in ('gfs_global', 'icon_global'):
-            with patch.object(app, 'cached', side_effect=app.ServiceError('HTTP 429')) as cached:
-                with self.assertRaisesRegex(app.ServiceError, 'Automatic best match'):
-                    app.weather({**self.loc, 'model': model})
-                self.assertEqual(cached.call_count, 1)
+    def test_other_models_are_explicitly_disabled(self):
+        for model in ('gfs_global','icon_global'):
+            with patch.object(met_data,'locationforecast') as provider:
+                with self.assertRaisesRegex(ValueError, 'MET Norway'):
+                    app.weather({**self.loc,'model':model})
+                provider.assert_not_called()
 
-    def test_both_failed_providers_return_honest_error(self):
-        with patch.object(app, 'cached', side_effect=app.ServiceError('Offline')):
-            with self.assertRaisesRegex(app.ServiceError, 'Both forecast providers'):
+    def test_failed_met_returns_honest_error(self):
+        with patch.object(met_data,'locationforecast',side_effect=met_data.Unavailable('Offline')):
+            with self.assertRaisesRegex(app.ServiceError,'MET Norway forecast'):
                 app.weather(self.loc)
-
-    def test_rate_limit_is_not_retried_and_fallback_is_cached(self):
-        headers = Message()
-        headers['Retry-After'] = '3600'
-        limited = HTTPError('https://api.open-meteo.com/v1/forecast', 429, 'Rate limited', headers, io.BytesIO(b'{}'))
-        response = MagicMock()
-        response.__enter__.return_value = io.StringIO(json.dumps(provider_data(datetime.now(timezone.utc))))
-        with patch.object(app, 'urlopen', side_effect=[limited, response]) as fetch:
-            first = app.weather(self.loc)
-            second = app.weather(self.loc)
-        self.assertEqual(fetch.call_count, 2)
-        self.assertEqual(first, second)
-        self.assertGreater(app.PROVIDER_COOLDOWNS['api.open-meteo.com'] - app.time.monotonic(), 3500)
-        limited.close()
 
     def test_primary_recovers_after_cooldown(self):
         app.PROVIDER_COOLDOWNS['api.open-meteo.com'] = app.time.monotonic() - 1

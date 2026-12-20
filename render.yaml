@@ -17,5 +17,9 @@ services:
         value: "1"
       - key: PUBLIC_AI_DAILY_LIMIT
         value: "100"
+      - key: WEATHER_MEMBERSHIP
+        value: "0"
+      - key: WEATHER_PLAY_VERIFY
+        value: "0"
       - key: PYTHONUNBUFFERED
         value: "1"
