@@ -1,4 +1,4 @@
-/* Dawn Shelf regional forecast renderer. Data supplied by MET Norway, geography by Natural Earth. */
+/* Ember Home regional forecast renderer. Data supplied by MET Norway, geography by Natural Earth. */
 (() => {
   const levels = [.25,.5,1,2,4,8,16];
   const layers = {

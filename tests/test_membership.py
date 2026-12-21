@@ -103,7 +103,7 @@ class MembershipTest(unittest.TestCase):
             self.assertTrue(membership.verify(self.session, token)['premium'])
             self.assertIn('/applications/dev.gtos.launcher/purchases/subscriptionsv2/tokens/',
                           publisher.get.call_args.args[0])
-            self.assertIn('/subscriptions/dawn_shelf_weather/tokens/',publisher.post.call_args.args[0])
+            self.assertIn('/subscriptions/ember_weather/tokens/',publisher.post.call_args.args[0])
             self.assertTrue(publisher.post.call_args.args[0].endswith(':acknowledge'))
             reply.json.return_value['subscriptionState'] = 'SUBSCRIPTION_STATE_EXPIRED'
             publisher.reset_mock()

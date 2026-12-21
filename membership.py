@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
 import state
 
-SKU = 'dawn_shelf_weather'
+SKU = 'ember_weather'
 PACKAGE = 'dev.gtos.launcher'
 COOKIE = 'weather_session'
 FREE_LIMIT = 2

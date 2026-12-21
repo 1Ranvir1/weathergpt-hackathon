@@ -50,7 +50,7 @@ def header_time(value, default):
 def request_from_met(params, modified):
     global LAST_START, BACKOFF_UNTIL
     headers = {
-        'User-Agent': 'DawnShelfWeather/1.1 (+https://github.com/1Ranvir1/weathergpt-hackathon)',
+        'User-Agent': 'EmberHomeWeather/1.1 (+https://github.com/1Ranvir1/weathergpt-hackathon)',
         'Accept': 'application/json',
         'Accept-Encoding': 'gzip',
     }

@@ -10,7 +10,7 @@ const WeatherMembership = (() => {
       : '';
     document.querySelectorAll('[data-billing]').forEach(link => {
       const memberOnly = link.dataset.billing === 'manage';
-      link.hidden = !access.canSubscribe || !navigator.userAgent.includes('DawnShelf/')
+      link.hidden = !access.canSubscribe || !navigator.userAgent.includes('EmberHome/')
         || (memberOnly ? !access.premium : access.premium);
     });
     if (changed && typeof locationChoice !== 'undefined' && locationChoice) loadWeather();
@@ -31,7 +31,7 @@ const WeatherMembership = (() => {
     for (const [selector,title] of [['.week-screen','Weekly forecast'],['.windy-screen','Weather map']]) {
       const card = document.createElement('div');
       card.className = 'weather-plan';
-      card.innerHTML = '<h2></h2><p>Unlock this page and ask more weather questions with Dawn Shelf Weather membership.</p>'
+      card.innerHTML = '<h2></h2><p>Unlock this page and ask more weather questions with Ember Weather membership.</p>'
         + '<a data-billing="subscribe" href="/app-membership/subscribe" hidden>View membership</a><a data-billing="restore" href="/app-membership/restore" hidden>Restore purchases</a>';
       card.querySelector('h2').textContent = title;
       document.querySelector(selector)?.prepend(card);

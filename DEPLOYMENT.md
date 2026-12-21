@@ -72,7 +72,7 @@ No local or agent runtime credentials should be copied into the deployment.
 Browser notifications still require each visitor to keep the website open.
 
 
-## Dawn Shelf regional map and membership
+## Ember Home regional map and membership
 
 WeatherGPT now retrieves current conditions, daily forecasts and the regional map from the MET Norway Locationforecast API. The built-in map uses public-domain Natural Earth 5.1.2 land, boundary-line and populated-place data. Search uses the local city catalogue; it does not call a third-party geocoder. The 48-hour display interpolates a bounded 3×3 grid of forecast samples rather than claiming street-level accuracy. No radar observations are shown.
 
