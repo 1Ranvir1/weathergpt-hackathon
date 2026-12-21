@@ -9,6 +9,7 @@ import sys
 import public_guard
 import membership
 import reports
+import state
 import secrets
 import sqlite3
 from http.cookies import SimpleCookie, CookieError
@@ -31,7 +32,8 @@ ROOT = Path(__file__).parent
 STATIC_FILES = {'/world-boundaries.json':'world-boundaries.json','/world-land.json':'world-land.json','/world-cities.json':'world-cities.json','/regional-map.js':'regional-map.js','/regional-map.css':'regional-map.css','/':'index.html','/membership.js':'membership.js','/membership.css':'membership.css','/style.css':'style.css','/app.js':'app.js','/maps.js':'maps.js','/maps.css':'maps.css','/features.js':'features.js','/features.css':'features.css','/experience.js':'experience.js','/experience.css':'experience.css','/suncalc.js':'suncalc.js','/astronomy.js':'astronomy.js','/SunCalc-LICENSE.txt':'SunCalc-LICENSE.txt'}
 
 STATIC_FILES.update({'/privacy': 'privacy.html', '/terms': 'terms.html', '/policy.css': 'policy.css',
-                     '/privacy-controls.js': 'privacy-controls.js', '/report.js': 'report.js'})
+                     '/privacy-controls.js': 'privacy-controls.js', '/report.js': 'report.js',
+                     '/admin/reports': 'report-admin.html', '/report-admin.js': 'report-admin.js'})
 
 def frontend_ready():
     """A healthy deployment must include the complete, readable website."""
@@ -279,6 +281,16 @@ def chat(body):
     return {'answer':answer,'mode':mode,'notice':notice,'retrieved_at':data['retrieved_at']}
 
 class Handler(BaseHTTPRequestHandler):
+    def report_admin(self):
+        token = os.getenv('WEATHERGPT_REPORT_ADMIN_TOKEN')
+        if not token:
+            self.send({'error':'Report administration unavailable.'},404)
+            return False
+        if not secrets.compare_digest(self.headers.get('Authorization','').encode(), ('Bearer '+token).encode()):
+            self.send({'error':'Forbidden'},403)
+            return False
+        return True
+
     def member_session(self):
         if not hasattr(self, '_member_session'):
             cookie = SimpleCookie()
@@ -318,12 +330,8 @@ class Handler(BaseHTTPRequestHandler):
         q = {k:v[0] for k,v in parse_qs(path.query).items()}
         try:
             if path.path == '/api/admin/reports':
-                token = os.getenv('WEATHERGPT_REPORT_ADMIN_TOKEN')
-                if not token:
-                    return self.send({'error':'Not found'},404)
-                if not secrets.compare_digest(self.headers.get('Authorization','').encode(), ('Bearer '+token).encode()):
-                    return self.send({'error':'Forbidden'},403)
-                return self.send({'reports': reports.recent()})
+                if not self.report_admin(): return
+                return self.send({'reports': reports.recent(), 'persistent': state.persistent()})
             if path.path == '/api/membership':
                 return self.send(membership.status(self.member_session()))
             if membership.enabled() and path.path in ('/api/models','/api/climate','/api/history'):
@@ -333,7 +341,8 @@ class Handler(BaseHTTPRequestHandler):
                 ready = frontend_ready()
                 return self.send({'ok':ready,'frontend_ready':ready,
                     'revision':os.environ.get('RENDER_GIT_COMMIT','local'),
-                    'ai_enabled':bool(os.environ.get('OPENAI_API_KEY'))},200 if ready else 503)
+                    'ai_enabled':bool(os.environ.get('OPENAI_API_KEY')),
+                    'persistent_storage_configured':state.persistent()},200 if ready else 503)
             if path.path == '/api/locations':
                 name = q.get('q','').strip()
                 if not 2 <= len(name) <= 100: raise ValueError('Enter a city name (2–100 characters).')
@@ -372,7 +381,7 @@ class Handler(BaseHTTPRequestHandler):
         except (OSError, sqlite3.Error): self.send({'error':'Website temporarily unavailable. Please retry shortly.'},503)
 
     def do_POST(self):
-        if self.path not in ('/api/chat','/api/membership/play','/api/privacy/reset','/api/report'): return self.send({'error':'Not found'},404)
+        if self.path not in ('/api/chat','/api/membership/play','/api/privacy/reset','/api/report','/api/admin/reports/delete'): return self.send({'error':'Not found'},404)
         if self.headers.get('Origin') and self.headers['Origin'] not in ('http://'+self.headers.get('Host',''), 'https://'+self.headers.get('Host','')):
             return self.send({'error':'Cross-origin requests are not allowed.'},403)
         if not public_guard.allow_request(self.path):
@@ -385,8 +394,11 @@ class Handler(BaseHTTPRequestHandler):
             if not 0<size<=16000: raise ValueError('Invalid request size.')
             body = json.loads(self.rfile.read(size))
             if not isinstance(body,dict): raise ValueError('JSON object required.')
+            if self.path == '/api/admin/reports/delete':
+                if not self.report_admin(): return
+                return self.send({'deleted':reports.remove(body.get('reference'))})
             if self.path == '/api/privacy/reset':
-                if os.getenv('WEATHER_MEMBERSHIP_DB'):
+                if state.persistent() or membership.enabled() or os.getenv('WEATHER_MEMBERSHIP_DB'):
                     membership.forget(self.member_session())
                 secure = '' if os.getenv('WEATHER_ALLOW_HTTP_LOCAL') == '1' else '; Secure'
                 self._new_cookie = f'{membership.COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0{secure}'
@@ -421,8 +433,13 @@ class Handler(BaseHTTPRequestHandler):
         self.send(reply)
 
 if __name__ == '__main__':
-    if membership.enabled():
+    if membership.enabled() or state.persistent():
         with membership.database():
+            pass
+    if state.persistent():
+        with reports.database():
+            pass
+        with public_guard.usage_database():
             pass
     port = int(os.environ.get('PORT','8000'))
     host = os.environ.get('HOST','127.0.0.1')

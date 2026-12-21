@@ -1,6 +1,8 @@
 FROM python:3.12-slim
 WORKDIR /app
-COPY app.py intelligence.py public_guard.py forecast_fallback.py ./
+COPY requirements.txt ./
+RUN pip install --no-cache-dir -r requirements.txt
+COPY app.py intelligence.py public_guard.py forecast_fallback.py membership.py met_data.py reports.py state.py ./
 COPY static ./static
 RUN useradd --create-home weather && mkdir /app/.local && chown -R weather:weather /app
 USER weather

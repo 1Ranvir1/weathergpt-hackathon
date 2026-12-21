@@ -14,7 +14,8 @@ class MembershipTest(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
-        env = patch.dict('os.environ', {'WEATHER_MEMBERSHIP':'1','WEATHER_MEMBERSHIP_DB':folder.name+'/access.db'})
+        env = patch.dict('os.environ', {'WEATHER_MEMBERSHIP':'1','WEATHER_MEMBERSHIP_DB':folder.name+'/access.db',
+            'WEATHERGPT_DATABASE_URL':'', 'WEATHERGPT_REQUIRE_PERSISTENT':'0', 'PUBLIC_MODE':'0'})
         env.start()
         self.addCleanup(env.stop)
         self.session = membership.new_session()

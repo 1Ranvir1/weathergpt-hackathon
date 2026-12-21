@@ -1,12 +1,11 @@
 """Small single-process demo limits. Public demos share a durable AI allowance."""
 import os
-import sqlite3
 import threading
 import time
 from collections import deque
-from contextlib import closing
-from datetime import datetime, timezone
-from pathlib import Path
+from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
+import state
 
 LOCK=threading.Lock()
 REQUESTS={}
@@ -26,16 +25,19 @@ def allow_request(path):
         q.append(now)
     return True
 
+@contextmanager
+def usage_database():
+    with state.database('usage') as db:
+        db.execute('CREATE TABLE IF NOT EXISTS usage(day TEXT PRIMARY KEY, calls INTEGER NOT NULL)')
+        db.execute('DELETE FROM usage WHERE day < ?', ((datetime.now(timezone.utc).date()-timedelta(days=30)).isoformat(),))
+        yield db
+
 def claim_ai_request():
     if not enabled():return True
     limit=int(os.environ.get('PUBLIC_AI_DAILY_LIMIT','100'))
-    folder=Path(os.environ.get('WEATHERGPT_STATE_DIR',str(Path(__file__).parent/'.local')))
-    folder.mkdir(parents=True,exist_ok=True)
     today=datetime.now(timezone.utc).date().isoformat()
-    with LOCK,closing(sqlite3.connect(folder/'usage.sqlite3',timeout=5)) as db,db:
-        db.execute('CREATE TABLE IF NOT EXISTS usage(day TEXT PRIMARY KEY, calls INTEGER NOT NULL)')
-        db.execute('BEGIN IMMEDIATE')
-        db.execute('INSERT OR IGNORE INTO usage VALUES (?,0)',(today,))
+    with usage_database() as db:
+        db.execute('INSERT INTO usage VALUES (?,0) ON CONFLICT(day) DO NOTHING',(today,))
         used=db.execute('SELECT calls FROM usage WHERE day=?',(today,)).fetchone()[0]
         if used>=limit:return False
         db.execute('UPDATE usage SET calls=calls+1 WHERE day=?',(today,))

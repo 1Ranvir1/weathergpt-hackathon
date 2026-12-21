@@ -1,18 +1,14 @@
 """User-initiated WeatherGPT response reports."""
-import os
 import secrets
-import sqlite3
 import time
-from contextlib import closing, contextmanager
-from pathlib import Path
+from contextlib import contextmanager
+import state
 
 
 @contextmanager
 def database():
-    folder = Path(os.getenv('WEATHERGPT_STATE_DIR', str(Path(__file__).parent / '.local')))
-    folder.mkdir(parents=True, exist_ok=True)
-    with closing(sqlite3.connect(folder / 'reports.sqlite3', timeout=10)) as db, db:
-        db.execute('CREATE TABLE IF NOT EXISTS reports (id TEXT PRIMARY KEY, created REAL, answer TEXT, note TEXT)')
+    with state.database('reports') as db:
+        db.execute('CREATE TABLE IF NOT EXISTS reports (id TEXT PRIMARY KEY, created DOUBLE PRECISION, answer TEXT, note TEXT)')
         db.execute('DELETE FROM reports WHERE created < ?', (time.time() - 90 * 86400,))
         yield db
 
@@ -41,3 +37,10 @@ def recent():
     with database() as db:
         rows = db.execute('SELECT id, created, answer, note FROM reports ORDER BY created DESC LIMIT 100').fetchall()
     return [dict(zip(('reference', 'created', 'answer', 'note'), row)) for row in rows]
+
+
+def remove(reference):
+    if not isinstance(reference, str) or len(reference) != 16:
+        raise ValueError('Invalid report reference.')
+    with database() as db:
+        return db.execute('DELETE FROM reports WHERE id=?', (reference,)).rowcount == 1

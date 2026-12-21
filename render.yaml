@@ -4,7 +4,7 @@ services:
     runtime: python
     plan: free
     region: singapore
-    buildCommand: pip install -r requirements.txt && python -m unittest discover -s tests -v
+    buildCommand: pip install -r requirements.txt && env WEATHERGPT_DATABASE_URL= WEATHERGPT_REQUIRE_PERSISTENT=0 python -m unittest discover -s tests -v
     startCommand: python app.py
     healthCheckPath: /
     autoDeployTrigger: commit

@@ -2,11 +2,11 @@
 import os
 import re
 import secrets
-import sqlite3
 import time
-from contextlib import closing, contextmanager
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
+import state
 
 SKU = 'dawn_shelf_weather'
 PACKAGE = 'dev.gtos.launcher'
@@ -34,12 +34,11 @@ def day():
 
 @contextmanager
 def database():
-    with closing(sqlite3.connect(os.environ['WEATHER_MEMBERSHIP_DB'], timeout=10)) as db, db:
-        db.execute('CREATE TABLE IF NOT EXISTS membership (session TEXT PRIMARY KEY, expiry REAL NOT NULL)')
+    with state.database('membership') as db:
+        db.execute('CREATE TABLE IF NOT EXISTS membership (session TEXT PRIMARY KEY, expiry DOUBLE PRECISION NOT NULL)')
         db.execute('CREATE TABLE IF NOT EXISTS quota (session TEXT, day TEXT, used INTEGER NOT NULL, PRIMARY KEY(session,day))')
         db.execute('DELETE FROM quota WHERE day < ?', ((datetime.now(timezone.utc).date()-timedelta(days=30)).isoformat(),))
         db.execute('DELETE FROM membership WHERE expiry < ?', (time.time()-7*86400,))
-        db.commit()
         yield db
 
 def forget(session):
@@ -62,11 +61,10 @@ def status(session):
 def reserve(session):
     """A paid account doesn't reserve a free turn. None means quota exhausted."""
     with database() as db:
-        db.execute('BEGIN IMMEDIATE')
         if active(db,session):
             return ''
         today = day()
-        db.execute('INSERT OR IGNORE INTO quota VALUES (?,?,0)',(session,today))
+        db.execute('INSERT INTO quota VALUES (?,?,0) ON CONFLICT(session,day) DO NOTHING',(session,today))
         updated = db.execute('UPDATE quota SET used=used+1 WHERE session=? AND day=? AND used<?',
                              (session,today,FREE_LIMIT))
         return today if updated.rowcount else None
@@ -74,7 +72,7 @@ def reserve(session):
 def refund(session, reservation):
     if reservation:
         with database() as db:
-            db.execute('UPDATE quota SET used=MAX(0,used-1) WHERE session=? AND day=?',(session,reservation))
+            db.execute('UPDATE quota SET used=CASE WHEN used>0 THEN used-1 ELSE 0 END WHERE session=? AND day=?',(session,reservation))
 
 def entitled_until(payload, now):
     if payload.get('subscriptionState') not in {

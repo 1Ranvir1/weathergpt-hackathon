@@ -6,7 +6,7 @@ import public_guard
 
 class PublicGuardTests(unittest.TestCase):
     def test_durable_ai_budget(self):
-        with tempfile.TemporaryDirectory() as folder,patch.dict(os.environ,{'PUBLIC_MODE':'1','PUBLIC_AI_DAILY_LIMIT':'2','WEATHERGPT_STATE_DIR':folder}):
+        with tempfile.TemporaryDirectory() as folder,patch.dict(os.environ,{'PUBLIC_MODE':'1','PUBLIC_AI_DAILY_LIMIT':'2','WEATHERGPT_STATE_DIR':folder,'WEATHERGPT_DATABASE_URL':'','WEATHERGPT_REQUIRE_PERSISTENT':'0'}):
             self.assertTrue(public_guard.claim_ai_request())
             self.assertTrue(public_guard.claim_ai_request())
             self.assertFalse(public_guard.claim_ai_request())

@@ -15,7 +15,11 @@ def data():
                      {'time':'2026-01-02','temperature_2m_max':32,'temperature_2m_min':22,'precipitation_probability_max':80,'precipitation_sum':15}], 'risks':[]}
 
 class WeatherTests(unittest.TestCase):
-    def setUp(self): app.CACHE.clear()
+    def setUp(self):
+        app.CACHE.clear()
+        env = patch.dict(os.environ, {'PUBLIC_MODE':'0'})
+        env.start()
+        self.addCleanup(env.stop)
     def test_bad_coordinates(self):
         for loc in ({}, {'latitude':'nan','longitude':0},{'latitude':91,'longitude':0},{'latitude':0,'longitude':'inf'}):
             with self.assertRaises(ValueError): app.coordinates(loc)

@@ -15,6 +15,7 @@ class PrivacyTests(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         env = patch.dict('os.environ', {'WEATHERGPT_STATE_DIR': folder.name,
             'WEATHER_MEMBERSHIP_DB': folder.name+'/membership.db', 'WEATHER_MEMBERSHIP': '1',
+            'WEATHERGPT_DATABASE_URL':'', 'WEATHERGPT_REQUIRE_PERSISTENT':'0',
             'WEATHERGPT_REPORT_ADMIN_TOKEN': 'test-admin-secret', 'PUBLIC_MODE': '0'})
         env.start()
         self.addCleanup(env.stop)
@@ -56,5 +57,11 @@ class PrivacyTests(unittest.TestCase):
         status, _, content = self.request('GET', '/api/admin/reports', Authorization='Bearer test-admin-secret')
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(content)['reports'][0]['reference'], reference)
+        self.assertEqual(self.request('POST', '/api/admin/reports/delete', {'reference':reference})[0], 403)
+        status, _, content = self.request('POST', '/api/admin/reports/delete', {'reference':reference}, Authorization='Bearer test-admin-secret')
+        self.assertEqual(status, 200)
+        self.assertTrue(json.loads(content)['deleted'])
+        status, _, content = self.request('GET', '/api/admin/reports', Authorization='Bearer test-admin-secret')
+        self.assertEqual(json.loads(content)['reports'], [])
         self.assertEqual(self.request('POST', '/api/report', {'answer':''})[0], 400)
         self.assertEqual(self.request('POST', '/api/report', {'answer':'bad'}, Origin='https://elsewhere.example')[0], 403)
