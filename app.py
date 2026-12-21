@@ -8,6 +8,9 @@ import threading
 import sys
 import public_guard
 import membership
+import reports
+import secrets
+import sqlite3
 from http.cookies import SimpleCookie, CookieError
 import forecast_fallback
 import met_data
@@ -26,6 +29,9 @@ from email.utils import parsedate_to_datetime
 
 ROOT = Path(__file__).parent
 STATIC_FILES = {'/world-boundaries.json':'world-boundaries.json','/world-land.json':'world-land.json','/world-cities.json':'world-cities.json','/regional-map.js':'regional-map.js','/regional-map.css':'regional-map.css','/':'index.html','/membership.js':'membership.js','/membership.css':'membership.css','/style.css':'style.css','/app.js':'app.js','/maps.js':'maps.js','/maps.css':'maps.css','/features.js':'features.js','/features.css':'features.css','/experience.js':'experience.js','/experience.css':'experience.css','/suncalc.js':'suncalc.js','/astronomy.js':'astronomy.js','/SunCalc-LICENSE.txt':'SunCalc-LICENSE.txt'}
+
+STATIC_FILES.update({'/privacy': 'privacy.html', '/terms': 'terms.html', '/policy.css': 'policy.css',
+                     '/privacy-controls.js': 'privacy-controls.js', '/report.js': 'report.js'})
 
 def frontend_ready():
     """A healthy deployment must include the complete, readable website."""
@@ -311,6 +317,13 @@ class Handler(BaseHTTPRequestHandler):
             return self.send({'error':'Public demo request limit reached. Please retry later.'},429)
         q = {k:v[0] for k,v in parse_qs(path.query).items()}
         try:
+            if path.path == '/api/admin/reports':
+                token = os.getenv('WEATHERGPT_REPORT_ADMIN_TOKEN')
+                if not token:
+                    return self.send({'error':'Not found'},404)
+                if not secrets.compare_digest(self.headers.get('Authorization','').encode(), ('Bearer '+token).encode()):
+                    return self.send({'error':'Forbidden'},403)
+                return self.send({'reports': reports.recent()})
             if path.path == '/api/membership':
                 return self.send(membership.status(self.member_session()))
             if membership.enabled() and path.path in ('/api/models','/api/climate','/api/history'):
@@ -356,10 +369,10 @@ class Handler(BaseHTTPRequestHandler):
                              cache='public, max-age=86400' if file.name.startswith('world-') else 'no-store')
         except ValueError as e: self.send({'error':str(e)},400)
         except ServiceError as e: self.send({'error':str(e)},502)
-        except OSError: self.send({'error':'Website temporarily unavailable. Please retry shortly.'},503)
+        except (OSError, sqlite3.Error): self.send({'error':'Website temporarily unavailable. Please retry shortly.'},503)
 
     def do_POST(self):
-        if self.path not in ('/api/chat','/api/membership/play'): return self.send({'error':'Not found'},404)
+        if self.path not in ('/api/chat','/api/membership/play','/api/privacy/reset','/api/report'): return self.send({'error':'Not found'},404)
         if self.headers.get('Origin') and self.headers['Origin'] not in ('http://'+self.headers.get('Host',''), 'https://'+self.headers.get('Host','')):
             return self.send({'error':'Cross-origin requests are not allowed.'},403)
         if not public_guard.allow_request(self.path):
@@ -372,6 +385,14 @@ class Handler(BaseHTTPRequestHandler):
             if not 0<size<=16000: raise ValueError('Invalid request size.')
             body = json.loads(self.rfile.read(size))
             if not isinstance(body,dict): raise ValueError('JSON object required.')
+            if self.path == '/api/privacy/reset':
+                if os.getenv('WEATHER_MEMBERSHIP_DB'):
+                    membership.forget(self.member_session())
+                secure = '' if os.getenv('WEATHER_ALLOW_HTTP_LOCAL') == '1' else '; Secure'
+                self._new_cookie = f'{membership.COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0{secure}'
+                return self.send({'ok': True})
+            if self.path == '/api/report':
+                return self.send(reports.create(body),201)
             if self.path == '/api/membership/play':
                 if not membership.enabled():
                     return self.send({'error':'Membership unavailable.'},503)
@@ -390,6 +411,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.send({'error':str(e)},400)
         except membership.VerificationUnavailable:
             return self.send({'error':'Google Play verification is temporarily unavailable.'},503)
+        except reports.CapacityError:
+            return self.send({'error':'Report storage is busy. Please retry later.'},429)
+        except (OSError, sqlite3.Error):
+            return self.send({'error':'Service temporarily unavailable. Please retry shortly.'},503)
         except ServiceError as e:
             membership.refund(session,reservation)
             return self.send({'error':str(e)},502)

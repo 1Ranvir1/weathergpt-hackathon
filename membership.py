@@ -5,7 +5,7 @@ import secrets
 import sqlite3
 import time
 from contextlib import closing, contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
 
 SKU = 'dawn_shelf_weather'
@@ -37,7 +37,15 @@ def database():
     with closing(sqlite3.connect(os.environ['WEATHER_MEMBERSHIP_DB'], timeout=10)) as db, db:
         db.execute('CREATE TABLE IF NOT EXISTS membership (session TEXT PRIMARY KEY, expiry REAL NOT NULL)')
         db.execute('CREATE TABLE IF NOT EXISTS quota (session TEXT, day TEXT, used INTEGER NOT NULL, PRIMARY KEY(session,day))')
+        db.execute('DELETE FROM quota WHERE day < ?', ((datetime.now(timezone.utc).date()-timedelta(days=30)).isoformat(),))
+        db.execute('DELETE FROM membership WHERE expiry < ?', (time.time()-7*86400,))
+        db.commit()
         yield db
+
+def forget(session):
+    with database() as db:
+        db.execute('DELETE FROM quota WHERE session=?', (session,))
+        db.execute('DELETE FROM membership WHERE session=?', (session,))
 
 def active(db, session):
     return db.execute('SELECT 1 FROM membership WHERE session=? AND expiry>?', (session,time.time())).fetchone() is not None
