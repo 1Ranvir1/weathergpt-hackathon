@@ -31,7 +31,7 @@ from email.utils import parsedate_to_datetime
 ROOT = Path(__file__).parent
 STATIC_FILES = {'/world-boundaries.json':'world-boundaries.json','/world-land.json':'world-land.json','/world-cities.json':'world-cities.json','/regional-map.js':'regional-map.js','/regional-map.css':'regional-map.css','/':'index.html','/membership.js':'membership.js','/membership.css':'membership.css','/style.css':'style.css','/app.js':'app.js','/maps.js':'maps.js','/maps.css':'maps.css','/features.js':'features.js','/features.css':'features.css','/experience.js':'experience.js','/experience.css':'experience.css','/suncalc.js':'suncalc.js','/astronomy.js':'astronomy.js','/SunCalc-LICENSE.txt':'SunCalc-LICENSE.txt'}
 
-STATIC_FILES.update({'/privacy': 'privacy.html', '/terms': 'terms.html', '/policy.css': 'policy.css',
+STATIC_FILES.update({'/offline.js':'offline.js', '/privacy': 'privacy.html', '/terms': 'terms.html', '/policy.css': 'policy.css',
                      '/privacy-controls.js': 'privacy-controls.js', '/report.js': 'report.js',
                      '/admin/reports': 'report-admin.html', '/report-admin.js': 'report-admin.js'})
 
@@ -374,6 +374,10 @@ class Handler(BaseHTTPRequestHandler):
             if path.path == '/' and membership.enabled():
                 self.member_session()
             file = ROOT/'static'/STATIC_FILES[path.path]
+            if path.path == '/offline.js':
+                revision = os.environ.get('RENDER_GIT_COMMIT','local')
+                body = file.read_text(encoding='utf-8').replace('__RELEASE__', ''.join(c for c in revision if c.isalnum())[:64])
+                return self.send(body.encode(), mime='application/javascript; charset=utf-8')
             return self.send(file.read_bytes(),mime=(mimetypes.guess_type(str(file))[0] or 'text/plain')+'; charset=utf-8',
                              cache='public, max-age=86400' if file.name.startswith('world-') else 'no-store')
         except ValueError as e: self.send({'error':str(e)},400)

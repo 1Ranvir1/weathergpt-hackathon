@@ -14,7 +14,7 @@
     $('preview-layer-label').textContent=names[layer]+' · '+(locationChoice?.name||'Selected location');
   }
   function load() {
-    if (WeatherMembership.premium() && dialog.open && visible) map.activate(locationChoice);
+    if (locationChoice && WeatherMembership.premium() && dialog.open && visible) map.activate(locationChoice);
   }
   function visibility(){
     if(visible && WeatherMembership.premium())load();
@@ -29,7 +29,7 @@
   for(const id of ['open-weather-map','open-map-link','map-nav'])$(id).onclick=open;
   $('close-weather-map').onclick=()=>dialog.close();
   $('map-retry').onclick=()=>{if(map.active)map.request(true);else load();};
-  $('map-recenter').onclick=()=>map.recenter(locationChoice);
+  $('map-recenter').onclick=()=>locationChoice && map.recenter(locationChoice);
   $('map-fullscreen').onclick=async()=>{
     try{if(document.fullscreenElement)await document.exitFullscreen();else await dialog.requestFullscreen();}
     catch{$('map-state').textContent='Fullscreen unavailable on this device.';}

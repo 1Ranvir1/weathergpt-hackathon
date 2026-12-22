@@ -110,7 +110,7 @@
  setInterval(()=>{pollSubscriptions();if(!$('alerts').hidden)loadAlerts();},120000);
  document.addEventListener('visibilitychange',()=>{if(!document.hidden){pollSubscriptions();if(!$('alerts').hidden)loadAlerts();}});
  drawSubscriptions();pollSubscriptions();
- setInterval(()=>{if(!document.hidden&&!chatBusy&&locationChoice)loadWeather();},600000);
+ setInterval(()=>{if(!document.hidden&&!chatBusy&&!refreshInFlight&&locationChoice)loadWeather();},600000);
 
  let climateId=0;
  $('climate-end').value=new Date().getFullYear()-1;['climate-start','climate-end'].forEach(id=>$(id).max=new Date().getFullYear()-1);

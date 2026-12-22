@@ -58,7 +58,7 @@
  $('error').classList.add('floating-error');main.append($('error'));content.hidden=true;
  $('language').addEventListener('change',()=>{document.body.dataset.uiMode='advanced';$('search-form').querySelector('button').innerHTML=svg('search');$('voice-start').innerHTML=svg('mic');});
  const safeStore={get(){try{return JSON.parse(localStorage.getItem('wg-place'));}catch{return null;}},set(l){try{localStorage.setItem('wg-place',JSON.stringify(l));}catch{}}};
- window.addEventListener('weather-location-changed',()=>{safeStore.set(locationChoice);toggleSearch(false);syncSky();});
+ window.addEventListener('weather-location-changed',()=>{if(!window.EmberStart?.automatic)safeStore.set(locationChoice);toggleSearch(false);syncSky();});
  window.addEventListener('weather-data-changed',()=>{renderDays();syncSky();});
  function renderDays(){if(!forecast)return;const target=$('forecast');target.replaceChildren();for(const day of forecast.daily.slice(0,7)){const b=el('button','forecast-day');b.innerHTML='<div><strong>'+escapeHtml(new Date(day.time+'T12:00:00').toLocaleDateString('en',{weekday:'long',day:'numeric',month:'short'}))+'</strong><small>'+escapeHtml(conditions[day.weather_code]||'Conditions unavailable')+'</small></div><span class="weather-glyph">'+icon(day.weather_code)+'</span><div class="day-values"><strong>'+fmt(day.temperature_2m_max,'°')+' <span>'+fmt(day.temperature_2m_min,'°')+'</span></strong><small>Rain '+fmt(day.precipitation_probability_max,'%')+'</small></div><span>↗</span>';b.onclick=()=>{const rows=forecast.hourly.filter(h=>h.time.startsWith(day.time));showDetail(new Date(day.time+'T12:00:00').toLocaleDateString('en',{weekday:'long',day:'numeric',month:'long'}),'<p>'+escapeHtml(conditions[day.weather_code]||'Forecast')+'</p><div class="day-detail-grid"><div>High / low<strong>'+fmt(day.temperature_2m_max,'°')+' / '+fmt(day.temperature_2m_min,'°')+'</strong></div><div>Rain chance<strong>'+fmt(day.precipitation_probability_max,'%')+'</strong></div><div>Precipitation<strong>'+fmt(day.precipitation_sum,' mm')+'</strong></div><div>Peak gusts<strong>'+fmt(day.wind_gusts_10m_max,' km/h')+'</strong></div><div>UV index<strong>'+fmt(day.uv_index_max)+'</strong></div></div><h3>Throughout the day</h3><p class="muted">Times: '+escapeHtml(forecast.timezone)+' · Missing values remain unavailable.</p><div class="hour-list">'+rows.map(h=>'<div><span>'+escapeHtml(h.time.slice(11,16))+'</span><strong>'+fmt(h.temperature_2m,'°C')+'</strong><span>Rain '+fmt(h.precipitation_probability,'%')+'</span></div>').join('')+'</div><p class="muted">'+escapeHtml(forecast.source_note||forecast.source||'')+'</p>');};target.append(b);}}
  let celestial=null,zone='Asia/Kolkata';
@@ -67,7 +67,41 @@
  function showCelestial(){if(!celestial)return;const s=celestial;const events=JSON.parse(weatherPhases(Date.now()));let html='<div class="day-detail-grid"><div>Sunrise<strong>'+time(s.sun.rise)+'</strong></div><div>Sunset<strong>'+time(s.sun.set)+'</strong></div><div>Moonrise<strong>'+time(s.moon.rise)+'</strong></div><div>Moonset<strong>'+time(s.moon.set)+'</strong></div></div>';if(s.sunAltitude< -4){const names=['New moon','Waxing crescent','First quarter','Waxing gibbous','Full moon','Waning gibbous','Last quarter','Waning crescent'];html='<div class="moon-dial"><div class="dial-center">'+Math.round(s.fraction*100)+'%<small>illuminated</small></div>'+events.map((e,i)=>'<div class="phase"><span>'+['●','◔','◐','◕','○','◕','◑','◔'][i]+'</span><small>'+time(e.time,{day:'numeric',month:'short'})+'</small></div>').join('')+'</div>'+html+'<div class="hour-list">'+events.sort((a,b)=>a.time-b.time).map(e=>'<div><span>'+names[e.phase*8]+'</span><strong>'+time(e.time,{day:'numeric',month:'short'})+'</strong></div>').join('')+'</div>';}showDetail(s.sunAltitude< -4?'A little closer to the moon':'Sun & moon',html+'<p class="muted">Approximate local times. A dash means no event on this date. Terrain can change observed rise and set times.</p>');}
  setInterval(()=>{if(!document.hidden){clock.textContent=time(Date.now(),{hour:'numeric',minute:'2-digit',second:'2-digit'});}},1000);setInterval(()=>{if(!document.hidden)syncSky();},60000);
  document.addEventListener('visibilitychange',()=>{if(document.hidden)$('voice-stop').click();else syncSky();});
- const stored=safeStore.get();if(stored&&typeof stored.name==='string'&&Number.isFinite(stored.latitude)&&Math.abs(stored.latitude)<=90&&Number.isFinite(stored.longitude)&&Math.abs(stored.longitude)<=180)choose(stored);else if(locationChoice)locationChoice.timezone='Asia/Kolkata';
+ // Resolve the area before the first request, including a fix that arrived during startup.
+ const valid=l=>l && typeof l.name==='string' && Number.isFinite(l.latitude) && Math.abs(l.latitude)<=90 && Number.isFinite(l.longitude) && Math.abs(l.longitude)<=180;
+ function applyArea(start,force=false){
+   const prior=window.EmberStart?.place;
+   window.EmberStart=start;
+   if(!valid(start?.place))return;
+   if(!force && locationChoice && (!prior || areaKey(locationChoice)!==areaKey(prior)))return;
+   const loc=start.place;
+   if(locationChoice && areaKey(locationChoice)===areaKey(loc)){
+     if(locationChoice.name!==loc.name){
+       locationChoice.name=loc.name;$('location-name').textContent=loc.name;
+       $('current-place').textContent=loc.name;$('chat-location').textContent=loc.name;
+     }
+     if(!forecast)displaySaved(loc);
+     return;
+   }
+   choose(loc);
+ }
+ if(window.EmberStart){
+   window.applyEmberArea=applyArea;
+   $('locate-me').onclick=()=>{
+     if(window.EmberStart.automatic && valid(window.EmberStart.place))applyArea(window.EmberStart,true);
+     else error('Enable Automatic location in Customize Home → Sky, or search a city.');
+   };
+ }
+ const stored=safeStore.get();
+ if(valid(window.EmberStart?.place))applyArea(window.EmberStart,true);
+ else if(!window.EmberStart?.automatic && valid(stored))choose(stored);
+ else {
+   $('location-name').textContent=window.EmberStart?.automatic?'Finding your area…':'Choose your area';
+   $('condition').textContent=window.EmberStart?.automatic?'Waiting for device location':'Search a city to get started';
+   $('feels').textContent='Use the search icon to choose a city.';
+   $('send').disabled=true;
+   if(!window.EmberStart?.automatic)toggleSearch(true);
+ }
  syncSky();renderDays();pages.scrollLeft=0;searchButton.focus({preventScroll:true});
  const ctx=sky.getContext('2d');let width=0,height=0,last=0,elapsed=0;const seed=i=>{const x=Math.sin((i+1)*127.1)*43758.5453;return x-Math.floor(x);};
  function glow(x,y,r,color){const g=ctx.createRadialGradient(x,y,0,x,y,r);g.addColorStop(0,color);g.addColorStop(1,'transparent');ctx.fillStyle=g;ctx.fillRect(x-r,y-r,r*2,r*2);}

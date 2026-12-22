@@ -41,6 +41,6 @@ const WeatherMembership = (() => {
   }
   document.addEventListener('DOMContentLoaded', install);
   document.addEventListener('visibilitychange', () => {if (!document.hidden) refresh();});
-  setInterval(refresh, 60000);
+  setInterval(()=>{if(!document.hidden)refresh();}, 60000);
   return {apply, refresh, premium:()=>access.premium};
 })();
