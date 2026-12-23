@@ -49,8 +49,8 @@ def forget(session):
 def active(db, session):
     return db.execute('SELECT 1 FROM membership WHERE session=? AND expiry>?', (session,time.time())).fetchone() is not None
 
-def status(session):
-    if not enabled():
+def status(session, *, enforce=False):
+    if not (enforce or enabled()):
         return {'enabled':False,'premium':True,'remaining':None,'canSubscribe':False}
     with database() as db:
         premium = active(db,session)
@@ -119,4 +119,4 @@ def verify(session, token):
     with database() as db:
         db.execute('INSERT INTO membership VALUES (?,?) ON CONFLICT(session) DO UPDATE SET expiry=excluded.expiry',
                    (session,expiry))
-    return status(session)
+    return status(session, enforce=True)

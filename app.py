@@ -291,6 +291,17 @@ class Handler(BaseHTTPRequestHandler):
             return False
         return True
 
+    def metered(self):
+        # The launcher and standalone demo use distinct rollout policies.
+        # Only a server-side entitlement can unlock the subscription in Ember.
+        agent = self.headers.get('User-Agent', '')
+        return membership.enabled() or any(
+            part.startswith(('EmberHome/', 'EmberPreview/')) for part in agent.split()
+        )
+
+    def access(self):
+        return membership.status(self.member_session(), enforce=self.metered())
+
     def member_session(self):
         if not hasattr(self, '_member_session'):
             cookie = SimpleCookie()
@@ -333,9 +344,9 @@ class Handler(BaseHTTPRequestHandler):
                 if not self.report_admin(): return
                 return self.send({'reports': reports.recent(), 'persistent': state.persistent()})
             if path.path == '/api/membership':
-                return self.send(membership.status(self.member_session()))
-            if membership.enabled() and path.path in ('/api/models','/api/climate','/api/history'):
-                if not membership.status(self.member_session())['premium']:
+                return self.send(self.access())
+            if self.metered() and path.path in ('/api/models','/api/climate','/api/history'):
+                if not self.access()['premium']:
                     return self.send({'error':'Weather membership required.'},403)
             if path.path == '/api/health':
                 ready = frontend_ready()
@@ -348,7 +359,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not 2 <= len(name) <= 100: raise ValueError('Enter a city name (2–100 characters).')
                 return self.send({'results':search_cities(name)})
             if path.path == '/api/map':
-                if membership.enabled() and not membership.status(self.member_session())['premium']:
+                if self.metered() and not self.access()['premium']:
                     return self.send({'error':'Weather membership required.'},403)
                 loc = coordinates(q)
                 try:
@@ -360,7 +371,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send({'error':str(error)},503)
             if path.path == '/api/weather':
                 forecast = weather(q)
-                if membership.enabled() and not membership.status(self.member_session())['premium']:
+                if self.metered() and not self.access()['premium']:
                     forecast = {**forecast,'daily':[],'hourly':[],'risks':[]}
                 return self.send(forecast)
             if path.path == '/api/models': return self.send({'error':'Additional forecast models are unavailable.'},503)
@@ -371,7 +382,7 @@ class Handler(BaseHTTPRequestHandler):
             if path.path not in STATIC_FILES: return self.send({'error':'Not found'},404)
             if path.path == '/' and not frontend_ready():
                 return self.send({'error':'Website files are unavailable. Please retry shortly.'},503)
-            if path.path == '/' and membership.enabled():
+            if path.path == '/' and self.metered():
                 self.member_session()
             file = ROOT/'static'/STATIC_FILES[path.path]
             if path.path == '/offline.js':
@@ -402,7 +413,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not self.report_admin(): return
                 return self.send({'deleted':reports.remove(body.get('reference'))})
             if self.path == '/api/privacy/reset':
-                if state.persistent() or membership.enabled() or os.getenv('WEATHER_MEMBERSHIP_DB'):
+                if state.persistent() or self.metered() or os.getenv('WEATHER_MEMBERSHIP_DB'):
                     membership.forget(self.member_session())
                 secure = '' if os.getenv('WEATHER_ALLOW_HTTP_LOCAL') == '1' else '; Secure'
                 self._new_cookie = f'{membership.COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0{secure}'
@@ -410,18 +421,18 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == '/api/report':
                 return self.send(reports.create(body),201)
             if self.path == '/api/membership/play':
-                if not membership.enabled():
+                if not self.metered():
                     return self.send({'error':'Membership unavailable.'},503)
                 return self.send(membership.verify(self.member_session(), body.get('token')))
-            if membership.enabled():
+            if self.metered():
                 session = self.member_session()
                 reservation = membership.reserve(session)
                 if reservation is None:
                     return self.send({'error':'You’ve used your two free questions today. Resets at 00:00 UTC.',
-                                      'membership':membership.status(session)},429)
+                                      'membership':self.access()},429)
             reply = chat(body)
             if session:
-                reply['membership'] = membership.status(session)
+                reply['membership'] = self.access()
         except (ValueError, UnicodeError) as e:
             membership.refund(session,reservation)
             return self.send({'error':str(e)},400)
@@ -430,6 +441,10 @@ class Handler(BaseHTTPRequestHandler):
         except reports.CapacityError:
             return self.send({'error':'Report storage is busy. Please retry later.'},429)
         except (OSError, sqlite3.Error):
+            try:
+                membership.refund(session,reservation)
+            except (OSError, sqlite3.Error):
+                pass
             return self.send({'error':'Service temporarily unavailable. Please retry shortly.'},503)
         except ServiceError as e:
             membership.refund(session,reservation)
